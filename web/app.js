@@ -163,6 +163,7 @@ function setupPresetSearch() {
     input.value = '';
     close();
     input.blur();
+    if (isPhone()) setPanelCollapsed(true, false);
   };
   const move = (d) => {
     if (!results.length) return;
@@ -225,14 +226,18 @@ function setPanelCollapsed(collapsed, remember = true) {
   $('main').classList.toggle('collapsed', collapsed);
   const b = $('#btnPanel');
   b.setAttribute('aria-expanded', String(!collapsed));
-  const label = collapsed ? 'Show controls ( [ )' : 'Hide controls ( [ )';
+  const label = collapsed ? 'Show settings ( [ )' : 'Hide settings ( [ )';
   b.title = label; b.setAttribute('aria-label', label.replace(/ \(.*$/, ''));
-  if (remember) { try { localStorage.setItem('ecg.panelCollapsed', collapsed ? '1' : '0'); } catch { /* storage unavailable */ } }
+  if (remember && !isPhone()) { try { localStorage.setItem('ecg.panelCollapsed', collapsed ? '1' : '0'); } catch { /* storage unavailable */ } }
 }
+// On phones and tablets the controls are a drawer over the ECG: closed at start, and closed again after a preset
+// is chosen so the new tracing is in view. The saved open/closed choice is the desktop one only.
+const isPhone = () => !!(window.matchMedia && window.matchMedia('(max-width: 900px)').matches);
 function setupPanelToggle() {
   let saved = false;
   try { saved = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
-  setPanelCollapsed(saved, false);
+  setPanelCollapsed(isPhone() || saved, false);
+  $('#scrim').onclick = () => setPanelCollapsed(true, false);
   $('#btnPanel').onclick = () => setPanelCollapsed(!$('main').classList.contains('collapsed'));
   // "[" toggles the panel from anywhere (unless typing in a field)
   document.addEventListener('keydown', (e) => {
@@ -577,7 +582,7 @@ function init() {
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
-  $('#preset').addEventListener('change', (e) => loadPreset(e.target.value));
+  $('#preset').addEventListener('change', (e) => { loadPreset(e.target.value); if (isPhone()) setPanelCollapsed(true, false); });
   for (const el of $$('[data-path]')) {
     el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
       const out = el.parentElement.querySelector('output');

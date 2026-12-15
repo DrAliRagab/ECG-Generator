@@ -111,6 +111,25 @@ export function renderReportHTML(ecg, opts = {}) {
   .copy { position:absolute; right:8px; top:6px; font:inherit; font-size:11.5px; padding:2px 8px; border-radius:5px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
   .disc { border-left:3px solid var(--accent); background:var(--card); padding:10px 14px; border-radius:0 6px 6px 0; font-size:13px; color:var(--muted); font-style:italic; }
   @media (max-width: 820px) { .layout { grid-template-columns:1fr; } nav.toc { position:static; flex-direction:row; flex-wrap:wrap; } }
+  section { scroll-margin-top:60px; }
+  /* Phones: compact bar, readable ECG that scrolls sideways, contents as one scrolling row of chips */
+  @media (max-width: 640px) {
+    body { font-size:14px; }
+    .bar { padding:8px 12px; gap:6px; flex-wrap:nowrap; }
+    .bar .t { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+    .bar button, .bar a.btn { padding:6px 9px; white-space:nowrap; }
+    main { padding:14px 12px 40px; }
+    h1 { font-size:22px; }
+    .ecg { padding:4px; }
+    .ecg svg { min-width:720px; }
+    .layout { gap:12px; margin-top:16px; }
+    nav.toc { flex-wrap:nowrap; overflow-x:auto; gap:6px; padding-bottom:4px; scrollbar-width:none; }
+    nav.toc b, .bar .lg { display:none; }
+    nav.toc a { flex:none; border:1px solid var(--line); border-radius:16px; padding:4px 10px; background:var(--card); }
+    section { padding:12px 12px 6px; }
+    th, td { padding:5px 6px; }
+    table { font-size:13px; }
+  }
   @page { size: A4 portrait; margin: 14mm; }
   @page ecgpage { size: A4 landscape; margin: 6mm; }
   @media print {
@@ -131,8 +150,8 @@ export function renderReportHTML(ecg, opts = {}) {
 <div class="bar">
   <span class="t">ECG report · ${rhEsc(title)}</span>
   <button type="button" id="rhPrint" class="${opts.pdfBytes ? '' : 'primary'}" title="Print, or choose Save as PDF">Print</button>
-  ${opts.pdfBytes ? '<button type="button" id="rhPdf" class="primary">Download PDF</button>' : ''}
-  <button type="button" id="rhSvg">Download SVG</button>
+  ${opts.pdfBytes ? '<button type="button" id="rhPdf" class="primary"><span class="lg">Download </span>PDF</button>' : ''}
+  <button type="button" id="rhSvg"><span class="lg">Download </span>SVG</button>
   <button type="button" id="rhTheme" title="Light / dark page">${opts.pageTheme === 'dark' ? '☀️' : '🌙'}</button>
 </div>
 <main>

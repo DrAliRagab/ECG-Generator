@@ -89,17 +89,39 @@ if (opt.all) {
   fs.mkdirSync(dir, { recursive: true });
   const items = [];
   for (const p of PRESETS) {
-    const { svg, ecg, spec: fullSpec, preset } = createECG({ preset: p.id, seed: Number(opt.seed ?? 7), ...display() });
+    // the summary and source are in the page caption, so the tracing itself carries no notes block
+    const { svg, ecg } = createECG({ preset: p.id, seed: Number(opt.seed ?? 7), ...display(), notes: false });
     const file = `${p.id}.svg`;
     fs.writeFileSync(path.join(dir, file), svg);
     items.push({ p, file, m: ecg.measurements });
     process.stdout.write('.');
   }
-  const html = `<!doctype html><meta charset="utf-8"><title>ECG gallery</title>
-<style>body{font-family:system-ui;margin:20px;background:#f4f4f4}h2{margin-top:32px}figure{background:#fff;margin:12px 0;padding:8px;box-shadow:0 1px 3px #0002}figure img{width:100%}figcaption{font-size:13px;color:#444}</style>
-<h1>Synthetic ECG gallery (${items.length} presets)</h1>
-${items.map(({ p, file }, i) => `${i === 0 || items[i - 1].p.category !== p.category ? `<h2>${p.category}</h2>` : ''}<figure id="${p.id}"><figcaption><b>${p.name}</b> — <code>${p.id}</code>${p.summary ? `<br>${esc(p.summary)}<br>Source: <a href="${p.source.url}" target="_blank" rel="noopener">${esc(p.source.title)}</a> (${p.source.license})` : ''}</figcaption><img loading="lazy" src="${file}"></figure>`).join('\n')}
-<p style="font-size:12px;color:#555">All tracings are synthetic, generated for education and illustration. Diagnosis summaries are short paraphrases written for this project, linking to the <a href="https://litfl.com/ecg-library/diagnosis/">LITFL ECG Library</a> (CC BY-NC-SA 4.0) for the full reference text and real ECG examples.</p>`;
+  const catId = (c) => 'cat-' + c.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const cats = [...new Set(items.map(({ p }) => p.category))];
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECG gallery: ${items.length} synthetic ECGs</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f1ee;color:#1d1d1f}
+  header{position:sticky;top:0;z-index:5;background:#1d1d1f;color:#fff;padding:10px 16px}
+  header h1{font-size:16px;margin:0 0 6px}
+  nav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  nav a{flex:none;color:#fff;text-decoration:none;font-size:12.5px;border:1px solid #fff3;border-radius:14px;padding:3px 10px}
+  main{max-width:1180px;margin:0 auto;padding:12px 16px 40px}
+  h2{margin:26px 0 8px;font-size:18px;scroll-margin-top:90px}
+  figure{background:#fff;margin:12px 0;padding:10px;border-radius:6px;box-shadow:0 1px 3px #0002;scroll-margin-top:90px}
+  figcaption{font-size:13px;color:#444;margin-bottom:6px}
+  figcaption b{color:#1d1d1f;font-size:14px} code{font-size:12px;color:#666}
+  .ecg{overflow-x:auto} .ecg img{display:block;width:100%}
+  a{color:#1a4fa0} footer{font-size:12px;color:#555;margin-top:24px}
+  @media (max-width:640px){ main{padding:10px 10px 30px} figure{padding:8px} .ecg img{min-width:720px} }
+</style></head><body>
+<header><h1>Synthetic ECG gallery (${items.length} presets)</h1>
+<nav>${cats.map((c) => `<a href="#${catId(c)}">${esc(c)}</a>`).join('')}</nav></header>
+<main>
+${items.map(({ p, file }, i) => `${i === 0 || items[i - 1].p.category !== p.category ? `<h2 id="${catId(p.category)}">${esc(p.category)}</h2>` : ''}<figure id="${p.id}"><figcaption><b>${esc(p.name)}</b> <code>${p.id}</code>${p.summary || p.description ? `<br>${esc(p.summary || p.description)}` : ''}${p.source ? `<br>Further reading: <a href="${p.source.url}" target="_blank" rel="noopener">${esc(p.source.title)}</a>` : ''}</figcaption><div class="ecg"><img loading="lazy" src="${file}" alt="${esc(p.name)}"></div></figure>`).join('\n')}
+<footer>All tracings are synthetic, generated for education and illustration; not patient data. Summaries are written for this project. Further-reading links go to the <a href="https://litfl.com/ecg-library/diagnosis/">LITFL ECG Library</a> (an external site under its own licence, CC BY-NC-SA 4.0) for real ECG examples. <a href="https://github.com/DrAliRagab/ECG-Generator">github.com/DrAliRagab/ECG-Generator</a></footer>
+</main></body></html>`;
   fs.writeFileSync(path.join(dir, 'index.html'), html);
   console.log(`\nWrote ${items.length} SVGs + index.html to ${dir}/`);
   process.exit(0);
