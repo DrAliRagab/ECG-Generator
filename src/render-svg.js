@@ -153,7 +153,26 @@ export function renderSVG(ecg, opts = {}) {
   const rowDurations = rows.map((r) => r[r.length - 1].t1 - r[0].t0);
   const maxRowDur = Math.max(...rowDurations);
   const gridW = Math.ceil((calW + maxRowDur * speed) / 5) * 5 + 5;
-  const gridH = Math.ceil((rows.length * rowH + 4) / 5) * 5;
+  // How far each row's trace reaches above and below its baseline (mm). Neighbouring rows may overlap,
+  // as on real paper, but the first row gets room above it and the grid reaches below the lowest
+  // point, so a big wave (torsades, VF, giant T waves) never runs off the paper onto the footer.
+  const baseOff = rowH * 0.58;
+  const rowExt = rows.map((row) => {
+    let up = gain, down = 0; // the calibration pulse is 1 mV tall
+    for (const cell of row) {
+      const a = leadData(ecg.leads, cell.lead);
+      const i1 = Math.min(a.length - 1, Math.ceil(cell.t1 * ecg.fs));
+      for (let i = Math.max(0, Math.floor(cell.t0 * ecg.fs)); i <= i1; i++) {
+        const v = a[i] * gain;
+        if (v > up) up = v;
+        if (-v > down) down = -v;
+      }
+    }
+    return { up, down };
+  });
+  const topPad = Math.max(0, Math.ceil(rowExt[0].up + 1.5 - (2 + baseOff)));
+  const lowest = Math.max(...rowExt.map((e, r) => 2 + topPad + r * rowH + baseOff + e.down + 1.5));
+  const gridH = Math.ceil(Math.max(rows.length * rowH + 4 + topPad, lowest) / 5) * 5;
   // Footer: settings on the left; the synthetic-ECG notice and the project link on the right, or below
   // the settings when the paper is too narrow (and on separate lines when it is narrower still).
   const footerLines = !showFooter ? 0 : gridW >= 230 ? 1 : gridW >= 145 ? 2 : 3;
@@ -220,8 +239,8 @@ export function renderSVG(ecg, opts = {}) {
   const labels = [];
   const halo = `paint-order="stroke" stroke="${theme.bg}" stroke-width="0.9" stroke-linejoin="round"`;
   rows.forEach((row, r) => {
-    const top = gy + 2 + r * rowH;
-    const base = Math.round((top + rowH * 0.58) * 2) / 2;
+    const top = gy + 2 + topPad + r * rowH;
+    const base = Math.round((top + baseOff) * 2) / 2;
     // calibration pulse: 1 mV x 200 ms
     const cx = gx + 2;
     const cw = 0.2 * speed;
