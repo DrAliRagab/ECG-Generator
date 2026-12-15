@@ -432,7 +432,7 @@ function generate() {
   const t = performance.now();
   try {
     const ecg = generateECG(clone(state.spec));
-    const svg = renderSVG(ecg, displayOpts());
+    const svg = renderSVG(ecg, { ...displayOpts(), notes: undefined }); // the summary is shown in the About panel, not on the paper
     state.lastSvg = svg;
     state.lastEcg = ecg;
     $('#ecg').innerHTML = svg;

@@ -1,6 +1,8 @@
 // SVG renderer. All geometry is in millimetres (viewBox units = mm), so printing at 100 %
 // gives a true 25 mm/s, 10 mm/mV tracing.
 
+export const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
+
 export const GRID_THEMES = {
   red:     { bg: '#fffafa', minor: '#f7c9c9', major: '#e88a8a', trace: '#111111', text: '#5a1d1d', cal: '#111111' },
   pink:    { bg: '#fff5f7', minor: '#f9c6d3', major: '#ef7f9c', trace: '#111111', text: '#5a1d2d', cal: '#111111' },
@@ -138,7 +140,8 @@ export function renderSVG(ecg, opts = {}) {
   const estGridW = calW + Math.max(...rows.map((r) => r[r.length - 1].t1 - r[0].t0)) * speed;
   const titleW = String(opts.title ?? 'Synthetic ECG').length * 2.6; // ~mm at 4.6 bold
   const narrowHeader = estGridW < 230 || titleW + 10 > estGridW * 0.48;
-  const headerH = compactHeader ? 9 : showHeader ? (narrowHeader ? 36 : 24) : 4;
+  // The bottom header line only carries opts.info now (the "synthetic" notice is in the footer).
+  const headerH = compactHeader ? 9 : showHeader ? (narrowHeader ? 36 : 24) - (opts.info ? 0 : 4) : 4;
   // Notes block: diagnosis summary + source attribution (clickable link)
   const notes = opts.notes;
   const notesFont = 2.9;
@@ -146,12 +149,15 @@ export function renderSVG(ecg, opts = {}) {
   const noteLines = notes && notes.summary ? wrap(notes.summary, charsPerLine) : [];
   const srcLines = notes && notes.source ? wrap(`Source & further reading: ${notes.source.title} — ${notes.source.url}` + (notes.source.license ? ` (${notes.source.license})` : ''), charsPerLine) : [];
   const notesH = notes ? 5 + (noteLines.length + srcLines.length) * (notesFont * 1.45) + 2 : 0;
-  const footerH = (showFooter ? 9 : opts.margin != null ? 0 : 2) + notesH;
 
   const rowDurations = rows.map((r) => r[r.length - 1].t1 - r[0].t0);
   const maxRowDur = Math.max(...rowDurations);
   const gridW = Math.ceil((calW + maxRowDur * speed) / 5) * 5 + 5;
   const gridH = Math.ceil((rows.length * rowH + 4) / 5) * 5;
+  // Footer: settings on the left; the synthetic-ECG notice and the project link on the right, or below
+  // the settings when the paper is too narrow (and on separate lines when it is narrower still).
+  const footerLines = !showFooter ? 0 : gridW >= 230 ? 1 : gridW >= 145 ? 2 : 3;
+  const footerH = (showFooter ? 5 + footerLines * 4 : opts.margin != null ? 0 : 2) + notesH;
   const W = gridW + margin * 2;
   const H = headerH + gridH + footerH + margin;
   const gx = margin, gy = headerH;
@@ -198,7 +204,6 @@ export function renderSVG(ecg, opts = {}) {
       col1.forEach((s, i) => out.push(`<text x="${x1}" y="${y0 + i * 4.2}" font-size="3" fill="${theme.text}" xml:space="preserve">${esc(s)}</text>`));
       col2.forEach((s, i) => out.push(`<text x="${x2}" y="${y0 + i * 4.2}" font-size="3" fill="${theme.text}" xml:space="preserve">${esc(s)}</text>`));
     }
-    out.push(`<text x="${gx}" y="${headerH - 3}" font-size="2.6" fill="${theme.text}" opacity="0.85">${narrowHeader ? 'SYNTHETIC ECG · EDUCATIONAL USE ONLY' : 'SYNTHETIC ECG · GENERATED FOR EDUCATION / ILLUSTRATION · NOT PATIENT DATA'}</text>`);
     if (opts.info) out.push(`<text x="${gx + gridW}" y="${headerH - 3}" font-size="2.6" text-anchor="end" fill="${theme.text}" opacity="0.85">${esc(opts.info)}</text>`);
   }
 
@@ -244,10 +249,15 @@ export function renderSVG(ecg, opts = {}) {
     const fy = gy + gridH + 5.5;
     const filt = opts.filterLabel ?? '0.05–150 Hz';
     out.push(`<text x="${gx}" y="${fy}" font-size="3" fill="${theme.text}" xml:space="preserve">${speed} mm/s    ${gain} mm/mV    ${esc(filt)}    ${layout === 'strip' ? 'Rhythm strip' : '12-lead'}    seed ${esc(ecg.seed)}</text>`);
-    if (!narrowHeader) out.push(`<text x="${gx + gridW}" y="${fy}" font-size="3" text-anchor="end" fill="${theme.text}">ECG Generator · synthetic</text>`);
+    const notice = 'For education / illustration · not patient data';
+    const link = `<a href="${PROJECT_URL}" xlink:href="${PROJECT_URL}" target="_blank"><tspan fill="${theme.link || '#1a4fa0'}">${PROJECT_URL.replace(/^https:\/\//, '')}</tspan></a>`;
+    const t = (x, y, body, end) => `<text x="${x}" y="${y}" font-size="3"${end ? ' text-anchor="end"' : ''} fill="${theme.text}">${body}</text>`;
+    if (footerLines === 1) out.push(t(gx + gridW, fy, `${notice} · ${link}`, true));
+    else if (footerLines === 2) out.push(t(gx, fy + 4, `${notice} · ${link}`));
+    else out.push(t(gx, fy + 4, notice), t(gx, fy + 8, link));
   }
   if (notes) {
-    let y = gy + gridH + (showFooter ? 9 : 2) + 4;
+    let y = gy + gridH + (showFooter ? 5 + footerLines * 4 : 2) + 4;
     out.push(`<g font-size="${notesFont}" fill="${theme.text}">`);
     if (noteLines.length) {
       noteLines.forEach((ln, i) => out.push(`<text x="${gx}" y="${(y + i * notesFont * 1.45).toFixed(2)}"${i === 0 ? '' : ''}>${i === 0 ? '<tspan font-weight="700">About: </tspan>' : ''}${esc(i === 0 ? ln.replace(/^About:\s*/, '') : ln)}</text>`));
