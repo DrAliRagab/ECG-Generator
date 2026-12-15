@@ -1,0 +1,35 @@
+name: Publish to npm
+
+# Publishes the package when a GitHub Release is published (tag vX.Y.Z matching package.json).
+# Uses npm trusted publishing (OIDC): no npm token is stored in GitHub. The package's settings
+# on npmjs.com must list this repository and this workflow file (publish.yml) as a trusted publisher.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # trusted publishing needs npm 11.5.1 or newer
+      - run: npm install -g npm@latest
+      - name: Release tag matches package.json version
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v$v" ]; then
+            echo "Release tag ${GITHUB_REF_NAME} does not match package.json version v$v"; exit 1
+          fi
+      - run: npm test
+      - run: npm run build
+      - name: Standalone HTML is up to date
+        run: git diff --exit-code --ignore-cr-at-eol -- dist/ecg-generator.html
+      - run: npm publish --provenance --access public
