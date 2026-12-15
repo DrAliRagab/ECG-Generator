@@ -4040,7 +4040,7 @@ function pdfReviewPage(ecg, opts = {}) {
     if (src) { // right half, level with "In this tracing"
       const sx = cx[1] + (findings.length ? kfW + KF_GAP : 0);
       let sy = y;
-      P.text(sx, sy + 7, 'Source and real examples:', 'F2', 7.5, PDF_COL.muted);
+      P.text(sx, sy + 7, 'Further reading:', 'F2', 7.5, PDF_COL.muted);
       sy += 11;
       for (const ln of srcLayout.title) {
         if (sy + 10 > maxY) break;
