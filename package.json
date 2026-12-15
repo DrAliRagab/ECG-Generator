@@ -1,0 +1,62 @@
+{
+  "name": "ecg-generator",
+  "version": "1.0.0",
+  "description": "Synthetic 12-lead ECG and rhythm-strip generator (SVG and PDF) driven by a vectorcardiographic heart model and a conduction-system simulator. For education and illustration only.",
+  "keywords": [
+    "ecg",
+    "ekg",
+    "electrocardiogram",
+    "12-lead",
+    "rhythm-strip",
+    "arrhythmia",
+    "synthetic-data",
+    "simulation",
+    "medical-education",
+    "svg",
+    "pdf"
+  ],
+  "author": "Ali Ragab",
+  "license": "MIT",
+  "homepage": "https://github.com/DrAliRagab/ECG-Generator#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DrAliRagab/ECG-Generator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DrAliRagab/ECG-Generator/issues"
+  },
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./standalone.html": "./dist/ecg-generator.html",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "ecg-generator": "cli.mjs"
+  },
+  "files": [
+    "src/",
+    "cli.mjs",
+    "dist/ecg-generator.html",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "build:site": "node scripts/build.mjs && node scripts/build-site.mjs",
+    "test": "node test/verify.mjs",
+    "gallery": "node cli.mjs --all --outdir out/gallery",
+    "list": "node cli.mjs --list",
+    "prepublishOnly": "npm test && npm run build"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

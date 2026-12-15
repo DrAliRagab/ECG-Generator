@@ -1,0 +1,12 @@
+{
+  "duration": 10,
+  "heart": {
+    "infarcts": [{ "territory": "anterior", "stage": "acute" }],
+    "conduction": { "rbbb": true }
+  },
+  "rhythm": {
+    "atrial": { "rate": 80 },
+    "av": { "pr": 260, "block": "first" },
+    "ectopy": [{ "type": "PVC", "pattern": "bigeminy", "focus": "LV-apex" }]
+  }
+}

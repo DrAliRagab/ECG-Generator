@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECG Generator — synthetic 12-lead & rhythm strips</title>
+<style>
+  :root { --bg:#f3f1ee; --panel:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e3e0db; --accent:#b3261e; --accent2:#7a1913;
+    --field:#fff; --fieldline:#d6d2cc; --btn:#fff; --btnline:#cfcac3; --strong:#333; --soft:#f6e7e5; --mark:#ffe08a;
+    --warnbg:#fff4e5; --warnline:#f3d19c; --card:#fff; --cardline:#ddd; --shadow:#0002; color-scheme: light; }
+  /* dark theme: UI chrome only; the ECG itself keeps its chosen paper colour (use Paper → monitor for a dark trace) */
+  html[data-theme=dark] { --bg:#141416; --panel:#1c1c1f; --ink:#e8e6e3; --muted:#9a9aa2; --line:#2e2e33; --accent:#e0574d; --accent2:#c23d33;
+    --field:#232327; --fieldline:#3a3a40; --btn:#26262b; --btnline:#3d3d44; --strong:#d6d4d0; --soft:#3a2523; --mark:#8a6d1a;
+    --warnbg:#3a2e17; --warnline:#6b5428; --card:#1f1f23; --cardline:#34343a; --shadow:#0008; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:14px; padding:10px 18px; background:#1d1d1f; color:#fff; }
+  header h1 { font-size:16px; margin:0; font-weight:650; letter-spacing:.2px; }
+  header .tag { font-size:11px; color:#f2b8b5; border:1px solid #f2b8b544; padding:2px 8px; border-radius:20px; }
+  header .spacer { flex:1; }
+  header button { background:#fff1; color:#fff; border:1px solid #fff3; }
+  main { display:grid; grid-template-columns: 340px 1fr; height: calc(100vh - 46px); }
+  aside { overflow:auto; border-right:1px solid var(--line); background:var(--panel); padding:10px 12px 40px; }
+  section.view { overflow:auto; padding:16px; }
+  details { border-bottom:1px solid var(--line); padding:6px 0; }
+  details[open] { padding-bottom:10px; }
+  summary { cursor:pointer; font-weight:650; font-size:12.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--strong); padding:4px 0; list-style:none; }
+  summary::before { content:'▸'; display:inline-block; width:14px; color:var(--muted); transition:transform .15s; }
+  details[open] summary::before { transform:rotate(90deg); }
+  .row { display:grid; grid-template-columns: 118px 1fr; align-items:center; gap:6px; margin:5px 0; }
+  .row label { color:var(--muted); font-size:12px; }
+  .row.wide { grid-template-columns: 1fr; }
+  .row label.inl { display:flex; gap:6px; align-items:center; color:var(--strong); cursor:pointer; }
+  .pair { display:grid; grid-template-columns: 1fr 1fr; gap:6px; }
+  .triple { display:grid; grid-template-columns: 1.3fr 1fr .6fr; gap:6px; }
+  input[type=number], input[type=text], select, textarea { width:100%; padding:5px 6px; border:1px solid var(--fieldline); border-radius:6px; font:inherit; background:var(--field); color:var(--ink); }
+  input[type=range] { width:100%; }
+  .range { display:grid; grid-template-columns: 1fr 48px; gap:6px; align-items:center; }
+  .checks { display:grid; grid-template-columns: 1fr 1fr; gap:3px 10px; margin-top:4px; }
+  .checks label { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--strong); }
+  button { font:inherit; padding:6px 11px; border-radius:7px; border:1px solid var(--btnline); background:var(--btn); color:var(--ink); cursor:pointer; }
+  .ibtn { position:relative; display:inline-flex; align-items:center; justify-content:center; width:34px; height:32px; padding:0; border-radius:7px; border:1px solid var(--btnline); background:var(--btn); color:var(--ink); cursor:pointer; text-decoration:none; }
+  .ibtn:hover { border-color:var(--accent); color:var(--accent); }
+  .ibtn.primary, .ibtn.primary:hover { color:#fff; }
+  .ibtn[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .ibtn .fmt { position:absolute; right:-3px; bottom:-4px; font-size:7.5px; font-weight:700; line-height:1; padding:1.5px 2.5px; border-radius:3px; background:var(--ink); color:var(--panel); letter-spacing:.2px; }
+  header .ibtn, header .ibtn[aria-pressed=true] { background:#fff1; color:#fff; border-color:#fff3; }
+  header .ibtn:hover { color:#fff; border-color:#fff8; }
+  .tsep { width:1px; height:22px; background:var(--line); margin:0 2px; }
+  .seg .sw { display:block; width:16px; height:16px; border-radius:50%; border:2px solid; }
+  a.btnlink { display:inline-block; font:inherit; padding:6px 11px; border-radius:7px; border:1px solid var(--btnline); background:var(--btn); color:var(--ink); text-decoration:none; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.primary:hover { background:var(--accent2); }
+  .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+  .toolbar .meta { color:var(--muted); font-size:12px; margin-left:auto; }
+  #ecg { background:#fff; box-shadow:0 1px 4px var(--shadow); border-radius:4px; overflow:auto; }
+  #ecg svg { display:block; width:100%; height:auto; }
+  #ecg.actual svg { width:auto; }
+  .note { font-size:11.5px; color:var(--muted); margin:6px 0; }
+  .warn { font-size:12px; background:var(--warnbg); border:1px solid var(--warnline); padding:6px 8px; border-radius:6px; margin:8px 0; display:none; }
+  textarea { font-family: ui-monospace, Consolas, monospace; font-size:11.5px; min-height:260px; }
+  .disclaimer { font-size:11px; color:var(--muted); margin-top:14px; }
+  header .panel-toggle { display:flex; align-items:center; padding:5px 7px; }
+  main.collapsed { grid-template-columns: 1fr; }
+  main.collapsed > aside { display:none; }
+  main.collapsed .panel-toggle .fillbar, header .panel-toggle[aria-expanded=false] .fillbar { opacity:0; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; height:auto; } aside { max-height:none; } }
+  .psearch { position:relative; margin:2px 0 6px; }
+  .psearch input { width:100%; padding:7px 9px; border:1px solid var(--btnline); border-radius:7px; font:inherit; background:var(--field); color:var(--ink); }
+  .psearch input:focus { outline:2px solid #b3261e55; border-color:var(--accent); }
+  #presetResults { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 3px); max-height:360px; overflow:auto; margin:0; padding:4px; list-style:none;
+    background:var(--panel); border:1px solid var(--fieldline); border-radius:8px; box-shadow:0 6px 18px var(--shadow); }
+  #presetResults li { padding:6px 8px; border-radius:6px; cursor:pointer; }
+  #presetResults li .n { font-weight:600; }
+  #presetResults li .c { color:var(--muted); font-size:11px; margin-left:6px; }
+  #presetResults li .s { display:block; color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #presetResults li mark { background:var(--mark); color:inherit; padding:0; border-radius:2px; }
+  #presetResults li[aria-selected=true], #presetResults li:hover { background:var(--soft); }
+  #presetResults li.empty { color:var(--muted); cursor:default; background:none; }
+#about{margin:10px 2px;padding:10px 12px;background:var(--card);border:1px solid var(--cardline);border-radius:6px;font-size:13px;line-height:1.45;max-width:1100px}
+#about .src{color:var(--muted);font-size:12px}
+#about .kf{margin:6px 0}#about .kf ul{margin:3px 0 0;padding-left:20px}#about .kf li{margin:1px 0}
+#about a{color:var(--accent)}
+  .seg { display:inline-flex; align-items:center; border:1px solid var(--btnline); border-radius:7px; overflow:hidden; background:var(--btn); }
+  .seg button { display:inline-flex; align-items:center; border:0; border-left:1px solid var(--btnline); border-radius:0; padding:7px 9px; background:transparent; }
+  .seg button:first-child { border-left:0; }
+  .seg .sw { box-shadow:0 0 0 1px #8888; }
+  .seg button[aria-checked=true] { background:var(--soft); }
+  .seg button[aria-checked=true] .sw { box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+  .seg button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+</style>
+</head>
+<body>
+<header>
+  <button id="btnPanel" class="panel-toggle" aria-controls="panel" aria-expanded="true" title="Hide controls ( [ )" aria-label="Hide controls">
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="8" y1="4" x2="8" y2="16" stroke="currentColor" stroke-width="1.6"/><rect class="fillbar" x="3.3" y="4.3" width="4" height="11.4" fill="currentColor" opacity=".55"/></svg>
+  </button>
+  <h1>ECG Generator</h1>
+  <span class="tag">synthetic · for education & illustration only</span>
+  <span class="spacer"></span>
+  <button id="btnTheme" class="ibtn" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button>
+  <button id="btnRandom" class="ibtn" title="Surprise me: random plausible ECG" aria-label="Random plausible ECG"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.1" fill="currentColor"/></svg></button>
+</header>
+<main>
+<aside id="panel">
+  <div class="psearch">
+    <input type="search" id="presetSearch" placeholder="Search presets… (e.g. LBBB, flutter, hyperkalaemia, MI)" autocomplete="off"
+      role="combobox" aria-expanded="false" aria-controls="presetResults" aria-autocomplete="list" aria-label="Search presets">
+    <ul id="presetResults" role="listbox" hidden></ul>
+  </div>
+  <div class="row"><label>Preset</label><select id="preset"></select></div>
+  <div class="note" id="presetNote"></div>
+  <div class="warn" id="segWarn">This preset is built from time segments (e.g. sinus → VT). The controls below edit the base rhythm; segment changes are in the JSON tab.</div>
+
+  <details open><summary>Display</summary>
+    <div class="row"><label>Layout</label><select data-ui="layout">
+      <option value="3x4">12-lead 3×4 + rhythm</option><option value="cabrera">12-lead Cabrera</option>
+      <option value="6x2">12-lead 6×2</option><option value="12x1">12 × 1 (full length)</option>
+      <option value="strip">Rhythm strip(s)</option></select></div>
+    <div class="row"><label>Rhythm leads</label><input type="text" data-ui="leads" value="II" placeholder="II or II,V1,V5"></div>
+    <div class="row"><label>Duration (s)</label><input type="number" data-path="duration" data-type="number" min="2" max="120" step="1" value="10"></div>
+    <div class="row"><label>Strip row (s)</label><input type="number" data-ui="rowDuration" min="2" max="60" step="1" value="10"></div>
+    <div class="row"><label>Speed / gain</label><div class="pair">
+      <select data-ui="speed"><option>25</option><option>50</option><option>12.5</option></select>
+      <select data-ui="gain"><option>10</option><option>5</option><option>20</option></select></div></div>
+    <div class="row"><label>Paper</label><select data-ui="theme"><option>red</option><option>pink</option><option>green</option><option>blue</option><option>bw</option><option>monitor</option></select></div>
+    <div class="row"><label>Noise</label><select data-ui="noise">
+      <option value="clean">None (clean)</option><option value="low" selected>Low (realistic)</option><option value="moderate">Moderate</option><option value="heavy">Heavy artifact</option></select></div>
+    <div class="row"><label>Mains hum</label><select data-ui="hum"><option value="0">Off</option><option value="50">50 Hz</option><option value="60">60 Hz</option></select></div>
+    <div class="row"><label>Title</label><input type="text" data-ui="title" placeholder="(preset name)"></div>
+    <div class="row"><label>Seed</label><div class="pair"><input type="number" data-path="seed" data-type="number" value="7"><button id="btnSeed" type="button">New seed</button></div></div>
+    <div class="row"><label>PDF</label><label class="inl" title="Add a fillable clinical review sheet after the ECG in the PDF download (also in the new-tab report's Download PDF)"><input type="checkbox" id="reviewSheet"> Add review sheet</label></div>
+  </details>
+
+  <details open><summary>Atria & sinus node</summary>
+    <div class="row"><label>Mechanism</label><select data-path="rhythm.atrial.mechanism">
+      <option value="sinus">Sinus</option><option value="ectopic">Ectopic atrial focus</option><option value="wandering">Wandering pacemaker</option>
+      <option value="mat">Multifocal atrial tachycardia</option><option value="flutter">Atrial flutter</option><option value="fibrillation">Atrial fibrillation</option><option value="none">None (no atrial activity)</option></select></div>
+    <div class="row"><label>Atrial rate</label><div class="range"><input type="range" min="20" max="250" data-path="rhythm.atrial.rate" data-type="number"><output></output></div></div>
+    <div class="row"><label>P axis (ectopic)</label><input type="number" data-path="rhythm.atrial.pAxis" data-type="numornull" placeholder="auto"></div>
+    <div class="row"><label>Sinus arrhythmia</label><div class="range"><input type="range" min="0" max="0.25" step="0.01" data-path="rhythm.atrial.rsa" data-type="number"><output></output></div></div>
+    <div class="row"><label>Pauses</label><div class="pair"><input type="number" step="0.05" min="0" max="1" data-ui="pauseProb" placeholder="prob."><input type="number" step="0.1" min="0.5" max="10" data-ui="pauseDur" placeholder="sec"></div></div>
+    <div class="row"><label>Flutter rate</label><input type="number" data-path="rhythm.atrial.flutterRate" data-type="number" step="10"></div>
+    <div class="row"><label>f/F-wave size</label><div class="pair"><input type="number" step="0.01" data-path="rhythm.atrial.fibAmplitude" data-type="number" title="AF f-wave amplitude (mV)"><input type="number" step="0.02" data-path="rhythm.atrial.flutterAmplitude" data-type="number" title="Flutter F-wave amplitude (mV)"></div></div>
+  </details>
+
+  <details open><summary>AV conduction</summary>
+    <div class="row"><label>AV block</label><select data-path="rhythm.av.block">
+      <option value="none">None</option><option value="first">1st degree</option><option value="wenckebach">2nd degree Mobitz I (Wenckebach)</option>
+      <option value="mobitz2">2nd degree Mobitz II</option><option value="fixed">Fixed ratio (2:1, 4:1 …)</option><option value="variable">Variable ratio</option>
+      <option value="high-grade">High-grade</option><option value="complete">Complete (3rd degree)</option></select></div>
+    <div class="row"><label>PR (ms)</label><div class="range"><input type="range" min="80" max="400" step="5" data-path="rhythm.av.pr" data-type="number"><output></output></div></div>
+    <div class="row"><label>Ratio / cycle</label><div class="pair"><input type="number" min="2" max="8" data-path="rhythm.av.ratio" data-type="number" title="N:1 for fixed / high-grade"><input type="number" min="2" max="10" data-path="rhythm.av.cycle" data-type="number" title="Wenckebach / Mobitz II cycle (P waves per cycle)"></div></div>
+    <div class="row"><label>AF vent. rate</label><input type="number" data-path="rhythm.av.afRate" data-type="number" step="5"></div>
+    <div class="row"><label>Escape</label><div class="pair">
+      <select data-ui="escapeType"><option value="junctional">Junctional</option><option value="ventricular">Ventricular</option><option value="none">None</option></select>
+      <input type="number" data-ui="escapeRate" min="15" max="70" step="1"></div></div>
+  </details>
+
+  <details open><summary>Ventricular rhythm</summary>
+    <div class="row"><label>Override</label><select data-path="rhythm.ventricular.mechanism">
+      <option value="none">None (follows atria)</option><option value="vt">Monomorphic VT</option><option value="polymorphic-vt">Polymorphic VT</option>
+      <option value="torsades">Torsades de pointes</option><option value="vf">Ventricular fibrillation</option><option value="ventricular-flutter">Ventricular flutter</option>
+      <option value="aivr">Accelerated idioventricular</option><option value="junctional">Junctional tachycardia / SVT</option><option value="asystole">Asystole</option></select></div>
+    <div class="row"><label>Rate</label><div class="range"><input type="range" min="30" max="300" data-path="rhythm.ventricular.rate" data-type="number"><output></output></div></div>
+    <div class="row"><label>VT focus</label><select data-path="rhythm.ventricular.focus" data-foci></select></div>
+    <div class="row"><label>Retrograde P</label><select data-path="rhythm.ventricular.retrogradeP"><option value="none">None</option><option value="before">Before QRS</option><option value="buried">Buried (pseudo r')</option><option value="after">After QRS (in ST)</option></select></div>
+    <div class="row"><label>VF size (mV)</label><input type="number" step="0.05" data-path="rhythm.ventricular.vfAmplitude" data-type="number"></div>
+  </details>
+
+  <details><summary>Ectopic beats</summary>
+    <div class="note">PVCs</div>
+    <div class="triple">
+      <select data-ui="pvcPattern"><option value="">None</option><option value="random">Random</option><option value="bigeminy">Bigeminy</option><option value="trigeminy">Trigeminy</option><option value="quadrigeminy">Quadrigeminy</option><option value="couplet">Couplets</option><option value="run">Runs (NSVT)</option></select>
+      <select data-ui="pvcFocus" data-foci data-multi></select>
+      <input type="number" step="0.05" min="0" max="1" data-ui="pvcProb" placeholder="p" title="probability per beat">
+    </div>
+    <div class="checks"><label><input type="checkbox" data-ui="pvcInterp"> Interpolated</label><label>Coupling <input type="number" step="0.02" data-ui="pvcCoupling" placeholder="0.58" style="width:60px"></label></div>
+    <div class="note">PACs / PJCs</div>
+    <div class="triple">
+      <select data-ui="pacPattern"><option value="">None</option><option value="random">Random</option><option value="bigeminy">Bigeminy</option><option value="trigeminy">Trigeminy</option></select>
+      <select data-ui="pacType"><option value="PAC">PAC</option><option value="PJC">PJC</option></select>
+      <input type="number" step="0.05" min="0" max="1" data-ui="pacProb" placeholder="p">
+    </div>
+    <div class="checks"><label><input type="checkbox" data-ui="pacAberrant"> Aberrant conduction</label><label>Coupling <input type="number" step="0.02" data-ui="pacCoupling" placeholder="0.62" style="width:60px"></label></div>
+  </details>
+
+  <details><summary>Pacemaker</summary>
+    <div class="row"><label>Mode</label><select data-path="rhythm.pacing.mode"><option value="none">None</option><option>AAI</option><option>VVI</option><option>DDD</option><option>AOO</option><option>VOO</option></select></div>
+    <div class="row"><label>Rate / AV delay</label><div class="pair"><input type="number" data-path="rhythm.pacing.rate" data-type="number"><input type="number" data-path="rhythm.pacing.avDelay" data-type="number"></div></div>
+    <div class="row"><label>Capture failure</label><input type="number" step="0.05" min="0" max="1" data-path="rhythm.pacing.captureFailure" data-type="number"></div>
+    <div class="checks"><label><input type="checkbox" data-path="rhythm.pacing.bipolar" data-type="bool"> Bipolar (small spikes)</label></div>
+  </details>
+
+  <details open><summary>QRS & conduction</summary>
+    <div class="row"><label>Frontal axis (°)</label><div class="range"><input type="range" min="-180" max="180" data-path="heart.qrs.axis" data-type="number"><output></output></div></div>
+    <div class="row"><label>Transition (rot.)</label><div class="range"><input type="range" min="-40" max="40" data-path="heart.qrs.rotation" data-type="number" title="+ = counter-clockwise / early transition"><output></output></div></div>
+    <div class="row"><label>QRS width (ms)</label><div class="range"><input type="range" min="60" max="200" step="5" data-path="heart.qrs.duration" data-type="number"><output></output></div></div>
+    <div class="row"><label>QRS voltage ×</label><div class="range"><input type="range" min="0.2" max="2.5" step="0.05" data-path="heart.qrs.amplitude" data-type="number"><output></output></div></div>
+    <div class="row"><label>RBBB</label><select data-path="heart.conduction.rbbb" data-type="json"><option value="false">No</option><option value="&quot;incomplete&quot;">Incomplete</option><option value="true">Complete</option></select></div>
+    <div class="row"><label>WPW pathway</label><select data-path="heart.conduction.wpw" data-type="json"><option value="false">None</option><option value="&quot;left-lateral&quot;">Left lateral</option><option value="&quot;posteroseptal&quot;">Posteroseptal</option><option value="&quot;right-free-wall&quot;">Right free wall</option><option value="&quot;anteroseptal&quot;">Anteroseptal</option></select></div>
+    <div class="checks">
+      <label><input type="checkbox" data-path="heart.conduction.lbbb" data-type="bool"> LBBB</label>
+      <label><input type="checkbox" data-path="heart.conduction.lafb" data-type="bool"> LAFB</label>
+      <label><input type="checkbox" data-path="heart.conduction.lpfb" data-type="bool"> LPFB</label>
+      <label><input type="checkbox" data-path="heart.conduction.ivcd" data-type="bool"> IVCD</label>
+    </div>
+  </details>
+
+  <details><summary>Chamber enlargement</summary>
+    <div class="row"><label>LVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.lvh" data-type="number"><output></output></div></div>
+    <div class="row"><label>RVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.rvh" data-type="number"><output></output></div></div>
+    <div class="checks">
+      <label><input type="checkbox" data-path="heart.hypertrophy.lvhStrain" data-type="bool"> LV strain</label>
+      <label><input type="checkbox" data-path="heart.hypertrophy.rvhStrain" data-type="bool"> RV strain</label>
+      <label><input type="checkbox" data-path="heart.hypertrophy.lae" data-type="bool"> LA enlargement</label>
+      <label><input type="checkbox" data-path="heart.hypertrophy.rae" data-type="bool"> RA enlargement</label>
+    </div>
+  </details>
+
+  <details open><summary>Ischaemia / infarction</summary>
+    <div id="infarcts"></div>
+    <button type="button" id="btnAddMI">+ Add territory</button>
+    <div class="row" style="margin-top:8px"><label>Global ST pattern</label><select data-ui="stGlobal">
+      <option value="">None</option><option value="leftMain">Diffuse STD + STE aVR</option><option value="pericarditis">Pericarditis</option>
+      <option value="wellensA">Wellens A</option><option value="wellensB">Wellens B</option><option value="deWinter">de Winter</option></select></div>
+  </details>
+
+  <details open><summary>Repolarisation, electrolytes, drugs</summary>
+    <div class="row"><label>QTc (ms)</label><div class="range"><input type="range" min="280" max="650" step="5" data-path="heart.qt.qtc" data-type="number"><output></output></div></div>
+    <div class="row"><label>QT formula</label><select data-path="heart.qt.formula"><option value="bazett">Bazett</option><option value="fridericia">Fridericia</option><option value="framingham">Framingham</option><option value="hodges">Hodges</option></select></div>
+    <div class="row"><label>T amplitude ×</label><div class="range"><input type="range" min="-1.5" max="3" step="0.05" data-path="heart.t.amplitude" data-type="number"><output></output></div></div>
+    <div class="row"><label>Potassium</label><select data-ui="potassium"><option value="">Normal</option><option value="hyper1">Hyper – peaked T</option><option value="hyper2">Hyper – wide QRS, flat P</option><option value="hyper3">Hyper – no P, very wide</option><option value="hyper4">Hyper – sine wave</option><option value="hypo1">Hypo – mild</option><option value="hypo2">Hypo – U waves</option></select></div>
+    <div class="row"><label>Calcium</label><select data-ui="calcium"><option value="">Normal</option><option value="hyper">Hypercalcaemia</option><option value="hypo">Hypocalcaemia</option></select></div>
+    <div class="row"><label>Brugada</label><select data-path="heart.conditions.brugada" data-type="json"><option value="false">No</option><option value="1">Type 1 (coved)</option><option value="2">Type 2 (saddleback)</option></select></div>
+    <div class="checks">
+      <label><input type="checkbox" data-path="heart.conditions.digoxin" data-type="bool"> Digoxin effect</label>
+      <label><input type="checkbox" data-path="heart.conditions.tca" data-type="bool"> Na-channel block</label>
+      <label><input type="checkbox" data-path="heart.conditions.earlyRepolarization" data-type="bool"> Early repol.</label>
+      <label><input type="checkbox" data-path="heart.conditions.hypothermia" data-type="bool"> Hypothermia (J)</label>
+      <label><input type="checkbox" data-path="heart.conditions.arvc" data-type="bool"> ARVC / epsilon</label>
+      <label><input type="checkbox" data-path="heart.conditions.peS1Q3T3" data-type="bool"> PE (S1Q3T3)</label>
+      <label><input type="checkbox" data-path="heart.conditions.alternans" data-type="bool"> Electrical alternans</label>
+      <label><input type="checkbox" data-ui="lowVoltage"> Low voltage</label>
+    </div>
+  </details>
+
+  <details><summary>Anatomy & recording</summary>
+    <div class="checks"><label><input type="checkbox" data-path="heart.conditions.dextrocardia" data-type="bool"> Dextrocardia</label></div>
+    <div class="row"><label>Lead reversal</label><select data-path="leadReversal"><option value="none">None</option><option value="LA-RA">LA ↔ RA</option><option value="LA-LL">LA ↔ LL</option><option value="RA-LL">RA ↔ LL</option><option value="V1-V2">V1 ↔ V2</option><option value="precordial-reversed">V1…V6 reversed</option></select></div>
+  </details>
+
+  <details><summary>JSON spec (advanced)</summary>
+    <div class="note">Everything the generator can do is in this spec, including time <code>segments</code>, multiple ectopy rules and raw <code>extraComponents</code>. Edit and Apply.</div>
+    <textarea id="json"></textarea>
+    <div class="toolbar"><button type="button" id="btnApplyJson">Apply JSON</button><button type="button" id="btnCopyJson">Copy</button></div>
+  </details>
+  <div class="disclaimer">Generated signals are synthetic illustrations from a vectorcardiographic model. They aren't recordings and must not be used for diagnosis or device testing.</div>
+</aside>
+
+<section class="view">
+  <div class="toolbar">
+    <button class="primary ibtn" id="btnGen" title="Generate (new tracing with the current settings)" aria-label="Generate"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg></button>
+    <span class="tsep" aria-hidden="true"></span>
+    <button id="btnSvg" class="ibtn" title="Download SVG (vector image)" aria-label="Download SVG"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19 5 12l3-8h8l3 8z"/><circle cx="12" cy="11" r="1.6"/><path d="M12 19v2"/></svg><span class="fmt">SVG</span></button>
+    <button id="btnPng" class="ibtn" title="Download PNG (picture)" aria-label="Download PNG"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5L5 20"/></svg><span class="fmt">PNG</span></button>
+    <button id="btnPdf" class="ibtn" title="Download PDF: the ECG with its measurements and summary (tick &quot;Add review sheet&quot; under Display to add a clinical review sheet)" aria-label="Download PDF"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg><span class="fmt">PDF</span></button>
+    <a id="btnOpen" class="ibtn" href="#" target="_blank" rel="opener" title="Open this ECG with all its data in a new tab" aria-label="Open in new tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg></a>
+    <span class="tsep" aria-hidden="true"></span>
+    <button id="actual" class="ibtn" aria-pressed="false" title="Actual size (true millimetres)" aria-label="Actual size"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10.5 8v4M14.5 8v3M18.5 8v4"/></svg></button>
+    <div class="seg" role="radiogroup" aria-label="Paper style" title="ECG paper style (independent of the page theme). Downloads use it too.">
+      <button type="button" role="radio" data-style="light" aria-checked="true" title="Light paper" aria-label="Light paper"><span class="sw" style="background:#fff3f1;border-color:#e88a8a"></span></button>
+      <button type="button" role="radio" data-style="grey" aria-checked="false" title="Grey paper" aria-label="Grey paper"><span class="sw" style="background:#c4c1bf;border-color:#9c5656"></span></button>
+      <button type="button" role="radio" data-style="night" aria-checked="false" title="Night paper" aria-label="Night paper"><span class="sw" style="background:#262122;border-color:#7a3f44"></span></button>
+    </div>
+    <span class="meta" id="meta"></span>
+  </div>
+  <div id="ecg"></div>
+  <div id="about" hidden></div>
+</section>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

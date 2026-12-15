@@ -1,0 +1,6 @@
+node_modules/
+out/
+site/
+*.tgz
+docs/RESEARCH.md
+docs/RELEASING.md

@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+// ECG Generator CLI
+//   node cli.mjs --list
+//   node cli.mjs --preset stemi-inferior --out inferior.svg
+//   node cli.mjs --preset af --layout strip --duration 30 --row 10 --leads II,V1 --out af.svg
+//   node cli.mjs --spec my-ecg.json --layout 6x2 --theme green --out custom.svg
+//   node cli.mjs --all --outdir gallery        (every preset + an index.html gallery)
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { renderPDF, renderReportHTML, createECG, PRESETS } from './src/index.js';
+
+const args = process.argv.slice(2);
+const opt = {};
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (!a.startsWith('--')) continue;
+  const k = a.slice(2);
+  const v = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : true;
+  opt[k] = v;
+}
+
+if (opt.help || Object.keys(opt).length === 0) {
+  console.log(`ECG Generator — synthetic ECGs in SVG (education only)
+
+  --list                     list presets
+  --preset <id>              start from a preset
+  --spec <file.json>         JSON spec (merged over the preset)
+  --layout <3x4|cabrera|6x2|12x1|strip>
+  --duration <s>             seconds of signal (default 10)
+  --row <s>                  seconds per row for strips (default 10)
+  --leads <II,V1>            strip leads / rhythm leads under the 12-lead
+  --speed <25|50>            mm/s       --gain <5|10|20>  mm/mV
+  --theme <red|pink|green|blue|bw|monitor>
+  --style <light|grey|night> paper style (default light)
+  --seed <n>                 reproducible output
+  --noise <none|default>
+  --title "<text>"
+  --out <file.svg>           (default: stdout)
+  --pdf                      write a PDF: ECG page + report (measurements, summary, sources, spec)
+  --html                     write a stand-alone HTML report page (ECG + its data)
+                             (also chosen by an --out name ending in .pdf or .html)
+  --no-notes                 omit the diagnosis summary / source link block
+  --all --outdir <dir>       render every preset + index.html
+`);
+  process.exit(0);
+}
+
+if (opt.list) {
+  let cat = '';
+  const cats = [...new Set(PRESETS.map((p) => p.category))];
+  const ordered = [...PRESETS].sort((a, b) => cats.indexOf(a.category) - cats.indexOf(b.category));
+  for (const p of ordered) {
+    if (p.category !== cat) { cat = p.category; console.log(`\n${cat}`); }
+    console.log(`  ${p.id.padEnd(26)} ${p.name}`);
+  }
+  process.exit(0);
+}
+
+function display() {
+  const d = {};
+  if (opt.layout) d.layout = opt.layout;
+  if (opt.speed) d.speed = Number(opt.speed);
+  if (opt.gain) d.gain = Number(opt.gain);
+  if (opt.theme) d.theme = opt.theme;
+  if (opt.style) d.paperStyle = opt.style;
+  if (opt.row) d.rowDuration = Number(opt.row);
+  if (opt.leads) {
+    const l = String(opt.leads).split(',');
+    d.stripLeads = l;
+    d.rhythmLeads = l;
+  }
+  if (opt.title) d.title = opt.title;
+  if (opt['no-notes']) d.notes = false;
+  return d;
+}
+
+function specFromArgs() {
+  let spec = {};
+  if (opt.spec) spec = JSON.parse(fs.readFileSync(opt.spec, 'utf8'));
+  if (opt.noise === 'none') spec.noise = false;
+  return spec;
+}
+
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+if (opt.all) {
+  const dir = opt.outdir || 'gallery';
+  fs.mkdirSync(dir, { recursive: true });
+  const items = [];
+  for (const p of PRESETS) {
+    const { svg, ecg, spec: fullSpec, preset } = createECG({ preset: p.id, seed: Number(opt.seed ?? 7), ...display() });
+    const file = `${p.id}.svg`;
+    fs.writeFileSync(path.join(dir, file), svg);
+    items.push({ p, file, m: ecg.measurements });
+    process.stdout.write('.');
+  }
+  const html = `<!doctype html><meta charset="utf-8"><title>ECG gallery</title>
+<style>body{font-family:system-ui;margin:20px;background:#f4f4f4}h2{margin-top:32px}figure{background:#fff;margin:12px 0;padding:8px;box-shadow:0 1px 3px #0002}figure img{width:100%}figcaption{font-size:13px;color:#444}</style>
+<h1>Synthetic ECG gallery (${items.length} presets)</h1>
+${items.map(({ p, file }, i) => `${i === 0 || items[i - 1].p.category !== p.category ? `<h2>${p.category}</h2>` : ''}<figure id="${p.id}"><figcaption><b>${p.name}</b> — <code>${p.id}</code>${p.summary ? `<br>${esc(p.summary)}<br>Source: <a href="${p.source.url}" target="_blank" rel="noopener">${esc(p.source.title)}</a> (${p.source.license})` : ''}</figcaption><img loading="lazy" src="${file}"></figure>`).join('\n')}
+<p style="font-size:12px;color:#555">All tracings are synthetic, generated for education and illustration. Diagnosis summaries are short paraphrases written for this project, linking to the <a href="https://litfl.com/ecg-library/diagnosis/">LITFL ECG Library</a> (CC BY-NC-SA 4.0) for the full reference text and real ECG examples.</p>`;
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
+  console.log(`\nWrote ${items.length} SVGs + index.html to ${dir}/`);
+  process.exit(0);
+}
+
+const { svg, ecg, spec: fullSpec, preset } = createECG({
+  preset: opt.preset,
+  spec: specFromArgs(),
+  seed: opt.seed !== undefined ? Number(opt.seed) : undefined,
+  duration: opt.duration ? Number(opt.duration) : undefined,
+  ...display(),
+});
+const kind = opt.pdf || /\.pdf$/i.test(opt.out || '') ? 'pdf' : opt.html || /\.html?$/i.test(opt.out || '') ? 'html' : 'svg';
+let output = svg;
+if (kind !== 'svg') {
+  const d = { ...(preset?.display || {}), ...display() };
+  const ctx = {
+    ...d,
+    layout: d.layout || '3x4',
+    title: opt.title ?? preset?.name ?? 'Synthetic ECG',
+    notes: opt['no-notes'] ? undefined : (preset?.summary || preset?.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined,
+    category: preset?.category, description: preset?.description, presetId: opt.spec ? undefined : preset?.id,
+    spec: fullSpec,
+  };
+  output = kind === 'pdf' ? renderPDF(ecg, ctx) : renderReportHTML(ecg, ctx);
+}
+if (opt.out) {
+  fs.writeFileSync(opt.out, output);
+  const m = ecg.measurements;
+  console.error(`Wrote ${opt.out}  (rate ${m.ventricularRate ?? '—'} bpm, PR ${m.pr ?? '—'}, QRS ${m.qrs}, QT/QTc ${m.qt}/${m.qtc}, axis ${m.qrsAxis}°, seed ${ecg.seed})`);
+} else {
+  process.stdout.write(output);
+}
