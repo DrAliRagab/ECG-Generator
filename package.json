@@ -1,6 +1,6 @@
 {
   "name": "ecg-generator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Synthetic 12-lead ECG and rhythm-strip generator (SVG and PDF) driven by a vectorcardiographic heart model and a conduction-system simulator. For education and illustration only.",
   "keywords": [
     "ecg",
