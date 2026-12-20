@@ -577,7 +577,12 @@ const DEFAULT_HEART = {
 };
 
 function resolveHeart(h) {
-  return deepMerge(DEFAULT_HEART, h || {});
+  const out = deepMerge(DEFAULT_HEART, h || {});
+  // Values the spec set itself, rather than inherited defaults. A condition (bundle branch block, raised
+  // ICP, …) supplies its typical QRS width or QTc only where the spec left it open; a value the spec
+  // gives is the one the tracing shows.
+  out.explicit = { qrsDuration: h?.qrs?.duration != null, qtc: h?.qt?.qtc != null };
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -654,6 +659,7 @@ function correctQT(qt, rrSec, formula = 'bazett') {
 function effectiveQtc(heart) {
   const c = heart.conditions || {};
   let qtc = heart.qt.qtc;
+  if (heart.explicit && heart.explicit.qtc) return qtc; // the spec's own QTc is the one measured
   if (c.hypercalcemia) qtc -= 60 * level(c.hypercalcemia, 2);
   if (c.hypocalcemia) qtc += 70 * level(c.hypocalcemia, 2);
   if (c.digoxin) qtc -= 40;
@@ -835,11 +841,15 @@ function buildSupraventricular(heart, opts) {
   if (hyp.rvh && !hyp.lvh && !c.paediatric) { axis = Math.max(axis, 75 + 10 * hyp.rvh); rot -= 8 * hyp.rvh; }
   if (c.dextroAxis) axis = c.dextroAxis;
 
-  // QRS widening
-  if (lbbb) D = Math.max(D, 150);
-  else if (rbbb === 'complete') D = Math.max(D, 135);
+  // QRS widening. Without a width in the spec each block gets a typical one (LBBB 150, RBBB 135, IVCD
+  // 125 ms). A width the spec gives is kept, raised if needed to the block's definition (AHA/ACCF/HRS
+  // 2009: complete LBBB and RBBB >= 120 ms, non-specific IVCD > 110 ms): a block narrower than that is
+  // not that block.
+  const xD = !!(heart.explicit && heart.explicit.qrsDuration) && !aberrant;
+  if (lbbb) D = xD ? Math.max(D, 120) : Math.max(D, 150);
+  else if (rbbb === 'complete') D = xD ? Math.max(D, 120) : Math.max(D, 135);
   else if (rbbb === 'incomplete') D = Math.max(D, 105);
-  if (cond.ivcd) D = Math.max(D, 125);
+  if (cond.ivcd) D = xD ? Math.max(D, 111) : Math.max(D, 125);
   if (cond.lafb || cond.lpfb) D += 10;
   if (hyp.lvh) D += 10 * hyp.lvh;
   if (hk >= 4) D = Math.max(D * 2.2, 200);
@@ -853,7 +863,11 @@ function buildSupraventricular(heart, opts) {
   // the normally conducted forces follow WPW_DELAY ms later. QRS onset (t = 0) is the delta onset, so
   // the reported PR and QRS duration (D + delay) are what the tracing actually shows.
   let preDelay = 0;
-  if (cond.wpw) preDelay = WPW_DELAY;
+  // Degree of pre-excitation, 0-1. Left unset it is the fixed fusion of a manifest pathway in sinus rhythm
+  // (0.5). In pre-excited AF the rhythm engine sets it per beat: near 1 for a beat carried entirely by the
+  // pathway (widest QRS), lower for fusion with AV-nodal conduction, 0 for a purely AV-nodal (narrow) beat.
+  const pex = cond.wpw ? clamp(opts.preexcitation ?? 0.5, 0, 1) : 0;
+  if (pex > 0) preDelay = WPW_DELAY * (0.5 + pex);
 
   const comps = [];
   // MBBB: the left-sided activation is itself slow (diffuse LV conduction disease), so the LV forces
@@ -972,7 +986,7 @@ function buildSupraventricular(heart, opts) {
     for (const cpt of comps) if (cpt.tag === 'main') cpt.v = add(cpt.v, scale(unit([0.1, -0.13, -1]), (full ? 0.95 : 0.5) * ampScale));
   }
 
-  if (cond.wpw) {
+  if (pex > 0) {
     const pw = cond.wpw === true ? 'left-lateral' : cond.wpw;
     const dirs = {
       'left-lateral': dirFromAngles(105, 50),
@@ -984,12 +998,13 @@ function buildSupraventricular(heart, opts) {
     // Fusion: part of the ventricle is pre-excited, so the normally-conducted forces shrink.
     // The AV-node wavefront arrives ~30 ms after the pathway one, so the normal forces are also delayed;
     // the delta wave itself is a slow ramp (long upslope) that the faster normal QRS then rides on.
-    for (const cpt of comps) if (!cpt.leads) cpt.v = scale(cpt.v, 0.65);
+    for (const cpt of comps) if (!cpt.leads) cpt.v = scale(cpt.v, 1 - 0.7 * pex);
     // A left free-wall pathway pre-excites the very LV region whose late posterior force makes the V1 S wave,
     // so V1 becomes R-dominant ("type A" WPW).
-    if (pw === 'left-lateral') for (const cpt of comps) if (cpt.tag === 'main') cpt.v = add(cpt.v, scale(unit([0, 0, -1]), Math.max(0, cpt.v[2]) * 0.75));
+    if (pw === 'left-lateral') for (const cpt of comps) if (cpt.tag === 'main') cpt.v = add(cpt.v, scale(unit([0, 0, -1]), Math.max(0, cpt.v[2]) * 1.5 * pex));
     // slow ramp that starts at QRS onset (t - 2.3*sl ≈ 0) and is overtaken by the normal forces
-    comps.push({ type: 'g', t: 58, sl: 25, sr: 42, v: scale(d, 0.8 * ampScale), tag: 'delta' });
+    const dw = 0.5 + pex;
+    comps.push({ type: 'g', t: 58 * dw, sl: 25 * dw, sr: 42 * dw, v: scale(d, 0.8 * (0.6 + 0.8 * pex) * ampScale), tag: 'delta' });
   }
 
   // --- Infarcts (Q waves / loss of forces); ST & T handled later
@@ -1093,12 +1108,14 @@ function buildSupraventricular(heart, opts) {
     // MBBB: T discordant to the broad superior QS of the inferior leads (upright T in II, III, aVF)
     if (cond.mbbb) tVec = add(tVec, scale(dirFromAngles(95, 10), 0.28));
   }
-  if (cond.wpw) tVec = add(tVec, scale(dirFromAngles(105, 50), -0.12));
+  if (pex > 0) tVec = add(tVec, scale(dirFromAngles(105, 50), -0.24 * pex));
   if (hyp.lvh && (hyp.lvhStrain || hyp.lvh >= 1.2)) {
     tVec = add(scale(tVec, 0.15), scale(mainDir, -0.6));
     stVec = add(stVec, scale(mainDir, -0.15));
   }
-  if (hyp.rvh && hyp.rvhStrain) {
+  // RV strain (right precordial and inferior T inversion) is a repolarisation change of a pressure-loaded
+  // RV: it comes with chronic RVH, but also on its own in acute RV dilatation (massive PE), without RVH.
+  if (hyp.rvhStrain) {
     // RV strain: repolarisation discordant to the dominant RV (rightward-anterior-inferior) force, so T
     // inverts in V1-V3 and the inferior leads (II, III, aVF), with slight ST depression there
     const rvs = unit([0.4, -0.5, 0.75]);
@@ -1149,6 +1166,8 @@ function buildSupraventricular(heart, opts) {
     // "cerebral" T waves: widespread, deep, broad inversion; prominent U waves
     tVec = scale(dirFromAngles(50, 12), -1.25 * level(c.raisedICP, 1.5)); // giant, deepest V3-V5 (real SAH tracings)
     tSl *= 1.15; tSr *= 1.25;
+    // with a QTc set in the spec the broad T still ends at that QT instead of stretching past it
+    if (heart.explicit && heart.explicit.qtc) tPeak = qt - 2.3 * tSr;
     uAmp = 0.12;
   }
   if (c.hypothyroid) tVec = scale(tVec, 0.35);
@@ -1179,6 +1198,7 @@ function buildSupraventricular(heart, opts) {
 
   // Infarct ST / T changes
   const stLocal = {}, tLocal = {};
+  let reperfusionShift = false;
   for (const mi of infarcts) {
     const dir = unit(TERRITORIES[mi.territory] || TERRITORIES.anterior);
     const size = clamp(mi.size ?? 1, 0, 2);
@@ -1203,6 +1223,21 @@ function buildSupraventricular(heart, opts) {
       stVec = add(stVec, scale(dir, 0.12 * size));
       tVec = add(scale(tVec, 0.6), scale(dir, -0.35 * size));
       tSl *= 0.85; tSr *= 1.15;
+    } else if (stage === 'reperfused') {
+      // Reperfusion T waves: after the culprit artery reopens the ST returns to near baseline, R waves are
+      // preserved (no Q waves) and the T waves in the leads of that wall become biphasic with terminal
+      // inversion, or deeply and symmetrically inverted. In the LAD territory (V2-V3) this is Wellens
+      // syndrome (conditions.wellens); the same pattern follows reperfusion of the RCA or circumflex in
+      // the inferior or lateral leads.
+      stVec = add(stVec, scale(dir, 0.04 * size));
+      if (mi.pattern === 'biphasic') {
+        comps.push({ type: 'g', t: tPeak + 0.4 * tSr + 30, sl: 30, sr: 40, v: scale(dir, -0.45 * size), tag: 'reperfusionT' });
+        tVec = add(tVec, scale(dir, 0.1 * size));
+        if (!reperfusionShift) { tPeak -= 25; reperfusionShift = true; }
+      } else {
+        tVec = add(scale(tVec, 0.6), scale(dir, -0.6 * size));
+        tSl *= 0.8; tSr *= 1.1;
+      }
     } else if (stage === 'old') {
       tVec = add(scale(tVec, 0.8), scale(dir, -0.12 * size));
     } else if (stage === 'aneurysm') {
@@ -1211,8 +1246,23 @@ function buildSupraventricular(heart, opts) {
       stVec = add(stVec, scale(dir, ANEURYSM.st * size));
       tVec = add(scale(tVec, ANEURYSM.t), scale(dir, ANEURYSM.tDir * size));
     } else if (stage === 'nstemi' || stage === 'ischemia') {
-      // horizontal ST depression (a blunted, late T so the segment does not slope straight up into it)
-      stVec = add(stVec, scale(dir, ISCH.st * size));
+      // Subendocardial ischaemia: horizontal ST depression in the leads facing the ischaemic wall (a blunted,
+      // late T so the segment does not slope straight up into it). Unlike a transmural injury current it
+      // has no mirror-image ST elevation in the opposite leads: ST depression does not localise, and the
+      // only reciprocal elevation is in aVR. In the limb leads the ST vector of subendocardial ischaemia
+      // points toward the ventricular cavity (aVR) whatever the wall, so I, II, aVL, aVF fall and aVR rises;
+      // III is not raised (isolated aVL depression with III elevation is the mirror of an inferior STEMI).
+      // The chest leads are depressed only where they face the territory (never raised, e.g. V1-V2 in
+      // lateral ischaemia).
+      const k = ISCH.st * size; // < 0
+      const fr = [dir[0], dir[1], 0];
+      const frN = norm(fr);
+      const vf = frN > 1e-6 ? scale(dirFromAngles(-150, 0), -k * frN) : [0, 0, 0];
+      stVec = add(stVec, vf);
+      for (const L of ['V1', 'V2', 'V3', 'V4', 'V5', 'V6']) {
+        const target = k * Math.max(0, dot(PROJ[L], dir));
+        stLocal[L] = (stLocal[L] || 0) + target - dot(PROJ[L], vf);
+      }
       tVec = add(scale(tVec, ISCH.t), scale(dir, ISCH.tDir * size));
       tSl *= 0.8;
     }
@@ -1568,6 +1618,8 @@ function simulate(spec, rng) {
     if (av.block === 'complete') return;
 
     const isFib = aEv.kind === 'fib';
+    // Pre-excited AF: fibrillatory impulses reach the ventricles over the accessory pathway
+    const viaAP = isFib && !!seg.heart.conduction.wpw;
     const isFlutter = aEv.kind === 'flutter';
 
     // Refractory → blocked (blocked PAC, AF). Patterned blocks (fixed ratio, Wenckebach, Mobitz II)
@@ -1628,7 +1680,9 @@ function simulate(spec, rng) {
     if (isFib) {
       // AV-nodal refractoriness in AF varies with concealed conduction: a skewed (log-normal)
       // spread gives the characteristic irregularly irregular R-R histogram.
-      erp = Math.max(250, (60000 / av.afRate - AF_K) * Math.exp((av.afIrregularity ?? 0.32) * rng.normal() - 0.05));
+      // An accessory pathway lacks the AV node's decremental slowing: it conducts up to its own short
+      // refractory period, so pre-excited AF reaches 200-300/min (shortest pre-excited R-R 160-250 ms).
+      erp = Math.max(viaAP ? 150 : 250, (60000 / av.afRate - AF_K) * Math.exp((av.afIrregularity ?? 0.32) * rng.normal() - 0.05));
     } else if (isFlutter && (av.block === 'none' || av.block === 'first')) {
       erp = 330;
     }
@@ -1637,7 +1691,15 @@ function simulate(spec, rng) {
     aEv.conducted = true;
     aEv.pr = pr;
     const rrPrev = t + pr / 1000 - st.lastV;
-    pendingV.push({ t: t + pr / 1000, kind: 'conducted', atrialRef: aEv, early: rrPrev < 0.62 * st.lastRR, aberrancy: aEv.aberrancy });
+    // Pre-excited AF: short cycles are carried by the pathway alone (widest QRS); after a longer cycle the
+    // AV node also takes part (fusion, narrower QRS), and now and then a beat is AV-nodal only (narrow).
+    let preexcitation;
+    if (viaAP) {
+      const ms = rrPrev * 1000;
+      preexcitation = ms < 300 ? 0.85 + 0.15 * rng() : clamp(1.25 - ms / 800 + 0.25 * rng.normal(), 0.2, 1);
+      if (ms > 450 && rng() < 0.2) preexcitation = 0;
+    }
+    pendingV.push({ t: t + pr / 1000, kind: 'conducted', atrialRef: aEv, early: rrPrev < 0.62 * st.lastRR, aberrancy: aEv.aberrancy, preexcitation });
   }
 
   // Cycle length the ventricles have been running at before the recording starts (the QT has adapted to it).
@@ -1975,6 +2037,7 @@ function simulate(spec, rng) {
         }
         let kind = p.kind;
         const extra = { focus: p.focus, interpolated: p.interpolated, fast: p.fast };
+        if (p.preexcitation !== undefined) extra.preexcitation = p.preexcitation;
         if (kind === 'conducted') {
           const ab = p.aberrancy;
           if (ab === true || (ab === 'auto' && p.early)) kind = 'aberrant';
@@ -2051,8 +2114,8 @@ const SPEC_CONDITION_ALIASES = {
 const SPEC_CONDUCTION_KEYS = ['rbbb', 'lbbb', 'lafb', 'lpfb', 'wpw', 'ivcd', 'mbbb'];
 const SPEC_HYPERTROPHY_KEYS = ['lvh', 'lvhStrain', 'rvh', 'rvhStrain', 'lae', 'rae', 'septal'];
 const SPEC_WPW_PATHWAYS = ['left-lateral', 'posteroseptal', 'right-free-wall', 'anteroseptal'];
-const SPEC_STAGES = ['hyperacute', 'acute', 'subacute', 'evolving', 'old', 'ischemia', 'nstemi', 'aneurysm'];
-const SPEC_STAGE_ALIASES = { ischaemia: 'ischemia', chronic: 'old', 'q-wave': 'old', stemi: 'acute' };
+const SPEC_STAGES = ['hyperacute', 'acute', 'subacute', 'evolving', 'reperfused', 'old', 'ischemia', 'nstemi', 'aneurysm'];
+const SPEC_STAGE_ALIASES = { ischaemia: 'ischemia', chronic: 'old', 'q-wave': 'old', stemi: 'acute', reperfusion: 'reperfused' };
 const SPEC_TERRITORY_ALIASES = { rv: 'right-ventricular', 'right-ventricle': 'right-ventricular', 'antero-septal': 'anteroseptal', 'antero-lateral': 'anterolateral', 'infero-lateral': 'inferolateral', 'infero-posterior': 'inferoposterior', 'inferior-posterior': 'inferoposterior', 'extensive': 'extensive-anterior' };
 const SPEC_ATRIAL = ['sinus', 'ectopic', 'wandering', 'mat', 'flutter', 'fibrillation', 'none'];
 const SPEC_ATRIAL_ALIASES = { af: 'fibrillation', afib: 'fibrillation', 'atrial-fibrillation': 'fibrillation', aflutter: 'flutter', 'atrial-flutter': 'flutter', wap: 'wandering', 'ectopic-atrial': 'ectopic' };
@@ -2138,11 +2201,15 @@ function specCheckHeart(h, where) {
   if (out.infarcts !== undefined && out.infarcts !== null) {
     if (!Array.isArray(out.infarcts)) throw new Error('heart.infarcts must be an array');
     out.infarcts = out.infarcts.map((mi) => {
-      const m = specCheckKeys('infarct', mi, ['territory', 'stage', 'size', 'qWaves', 'pseudo']);
+      const m = specCheckKeys('infarct', mi, ['territory', 'stage', 'size', 'qWaves', 'pseudo', 'pattern']);
       if (m.territory === undefined) throw new Error(`infarct needs a territory (valid: ${Object.keys(TERRITORIES).join(', ')})`);
       m.territory = specPickName('infarct territory', m.territory, Object.keys(TERRITORIES), SPEC_TERRITORY_ALIASES);
       if (m.stage !== undefined) m.stage = specPickName('infarct stage', m.stage, SPEC_STAGES, SPEC_STAGE_ALIASES);
       specNum('infarct size', m.size, { min: 0, max: 10 });
+      if (m.pattern !== undefined) {
+        if (m.stage !== 'reperfused') throw new Error('infarct pattern applies only to stage \'reperfused\'');
+        m.pattern = specPickName('reperfusion T-wave pattern', m.pattern, ['biphasic', 'inverted']);
+      }
       return m;
     });
   }
@@ -2637,6 +2704,7 @@ function generateECG(spec = {}) {
       focus: v.focus,
       fast: v.fast,
       fusion: v.fusion,
+      preexcitation: v.preexcitation,
       torsadesPhase: v.torsadesPhase,
       amplitude: v.amplitude,
       alternans: v.alternans,
@@ -3288,7 +3356,10 @@ const FD_FOCUS = (f) => (Array.isArray(f) ? f.map((x) => FD_FOCUS(x)).join('; ')
 const FD_LEVEL = (v, max) => (typeof v === 'number' && max ? (v >= max * 0.75 ? 'marked' : v >= max * 0.4 ? 'moderate' : 'mild') : '');
 
 const FD_CONDITIONS = {
-  hyperkalemia: (v) => `Hyperkalaemia, stage ${Number(v) || 1} of 4 (${['', 'peaked T waves', 'flattened P, wider QRS', 'no P waves, very wide QRS', 'sine-wave pattern'][Math.min(4, Number(v) || 1)]})`,
+  hyperkalemia: (v) => {
+    const s = Math.min(4, Math.max(1, Number(v) || 1));
+    return `Hyperkalaemia, stage ${s} of 4 (${['', 'peaked T waves', 'flattened P, wider QRS', 'no P waves, very wide QRS', 'sine-wave pattern'][Math.floor(s)]})`;
+  },
   hypokalemia: () => 'Hypokalaemia (T flattening, ST depression, prominent U waves)',
   hypercalcemia: () => 'Hypercalcaemia (short ST segment and QT)',
   hypocalcemia: () => 'Hypocalcaemia (long ST segment, prolonged QT)',
@@ -3322,6 +3393,7 @@ const FD_STAGE = {
   hyperacute: (t) => `Hyperacute T waves in the ${t} leads (very early infarction)`,
   acute: (t) => `Acute ${t} STEMI (ST elevation with reciprocal change)`,
   evolving: (t) => `Evolving ${t} infarction (Q waves, ST elevation settling, T inversion)`,
+  reperfused: (t) => `Reperfusion T waves in the ${t} leads (ST back near baseline, preserved R waves, biphasic or deeply inverted T waves)`,
   old: (t) => `Old ${t} infarction (pathological Q waves)`,
   ischemia: (t) => `${t[0].toUpperCase() + t.slice(1)} ischaemia (ST depression / T-wave inversion)`,
   aneurysm: (t) => `${t[0].toUpperCase() + t.slice(1)} left ventricular aneurysm (persistent ST elevation with Q waves)`,
@@ -3470,7 +3542,8 @@ function fdHeart(h, r) {
 
   const y = h.hypertrophy || {};
   if (y.lvh) hyp.push(`Left ventricular hypertrophy (increased voltage)${y.lvhStrain ? ' with strain pattern (lateral ST depression and T inversion)' : ''}`);
-  if (y.rvh && !cdn.paediatric) hyp.push(`Right ventricular hypertrophy (right axis, dominant R in V1)${y.rvhStrain ? ' with RV strain (T inversion V1–V3)' : ''}`);
+  if (y.rvh && !cdn.paediatric) hyp.push(`Right ventricular hypertrophy (right axis, dominant R in V1)${y.rvhStrain ? ' with RV strain (T inversion V1–V3 and inferior leads)' : ''}`);
+  else if (y.rvhStrain) hyp.push('Right ventricular strain pattern without hypertrophy (T inversion V1–V3 and inferior leads), as in acute RV pressure overload such as pulmonary embolism');
   if (y.septal) hyp.push('Septal hypertrophy (deep narrow septal Q waves)');
   if (y.lae) hyp.push('Left atrial enlargement (broad notched P in II, biphasic P in V1)');
   if (y.rae) hyp.push('Right atrial enlargement (tall peaked P in II)');
@@ -4651,6 +4724,9 @@ const DIAGNOSES = [
     summary: 'Pre-excitation via an accessory pathway: a short PR (<120 ms), a slurred upstroke of the QRS (delta wave), a widened QRS and secondary ST-T changes. A left lateral pathway gives a dominant R in V1 (type A).' },
   { base: 'wpw-posteroseptal', title: 'Pre-excitation Syndromes', url: U('pre-excitation-syndromes-ecg-library'),
     summary: 'Wolff-Parkinson-White pattern from a posteroseptal accessory pathway: short PR, delta waves negative in the inferior leads (pseudo-infarct Q waves) and positive in V1-V2. Patients are prone to AVRT and to pre-excited AF.' },
+  { id: 'wpw-af', name: 'Pre-excited atrial fibrillation (AF with WPW)', category: 'Conduction', title: 'Pre-excitation Syndromes', url: U('pre-excitation-syndromes-ecg-library'),
+    summary: 'Atrial fibrillation conducted over an accessory pathway: a fast (often 200-300/min), irregularly irregular, broad-complex rhythm whose QRS width and shape change from beat to beat with the degree of pre-excitation, with occasional narrow beats. Shortest pre-excited R-R intervals of 250 ms or less mark a high risk of ventricular fibrillation; AV-nodal blockers are contraindicated.',
+    spec: { heart: { conduction: { wpw: 'left-lateral' } }, rhythm: { atrial: { mechanism: 'fibrillation', fibAmplitude: 0.05 }, av: { afRate: 230 } } } },
   { id: 'lgl', name: 'Lown-Ganong-Levine pattern (short PR, no delta)', category: 'Conduction', title: 'Lown-Ganong-Levine Syndrome', url: U('lown-ganong-levine-syndrome'),
     summary: 'A short PR interval (<120 ms) with a normal QRS and no delta wave, historically attributed to AV-nodal bypass. Its existence as a distinct syndrome is debated; most cases represent enhanced AV-nodal conduction.',
     spec: { rhythm: { av: { pr: 96 } } } },
@@ -5356,7 +5432,7 @@ function buildFoci() {
   }
 }
 
-const STAGES = [['hyperacute', 'Hyperacute T'], ['acute', 'Acute (STEMI)'], ['evolving', 'Evolving (Q + T inv.)'], ['old', 'Old (Q waves)'], ['ischemia', 'Ischaemia (ST ↓)']];
+const STAGES = [['hyperacute', 'Hyperacute T'], ['acute', 'Acute (STEMI)'], ['evolving', 'Evolving (Q + T inv.)'], ['reperfused', 'Reperfused (T inv., no Q)'], ['old', 'Old (Q waves)'], ['ischemia', 'Ischaemia (ST ↓)']];
 function renderInfarcts() {
   const box = $('#infarcts');
   box.innerHTML = '';

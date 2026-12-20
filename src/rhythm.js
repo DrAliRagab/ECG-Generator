@@ -197,6 +197,8 @@ export function simulate(spec, rng) {
     if (av.block === 'complete') return;
 
     const isFib = aEv.kind === 'fib';
+    // Pre-excited AF: fibrillatory impulses reach the ventricles over the accessory pathway
+    const viaAP = isFib && !!seg.heart.conduction.wpw;
     const isFlutter = aEv.kind === 'flutter';
 
     // Refractory → blocked (blocked PAC, AF). Patterned blocks (fixed ratio, Wenckebach, Mobitz II)
@@ -257,7 +259,9 @@ export function simulate(spec, rng) {
     if (isFib) {
       // AV-nodal refractoriness in AF varies with concealed conduction: a skewed (log-normal)
       // spread gives the characteristic irregularly irregular R-R histogram.
-      erp = Math.max(250, (60000 / av.afRate - AF_K) * Math.exp((av.afIrregularity ?? 0.32) * rng.normal() - 0.05));
+      // An accessory pathway lacks the AV node's decremental slowing: it conducts up to its own short
+      // refractory period, so pre-excited AF reaches 200-300/min (shortest pre-excited R-R 160-250 ms).
+      erp = Math.max(viaAP ? 150 : 250, (60000 / av.afRate - AF_K) * Math.exp((av.afIrregularity ?? 0.32) * rng.normal() - 0.05));
     } else if (isFlutter && (av.block === 'none' || av.block === 'first')) {
       erp = 330;
     }
@@ -266,7 +270,15 @@ export function simulate(spec, rng) {
     aEv.conducted = true;
     aEv.pr = pr;
     const rrPrev = t + pr / 1000 - st.lastV;
-    pendingV.push({ t: t + pr / 1000, kind: 'conducted', atrialRef: aEv, early: rrPrev < 0.62 * st.lastRR, aberrancy: aEv.aberrancy });
+    // Pre-excited AF: short cycles are carried by the pathway alone (widest QRS); after a longer cycle the
+    // AV node also takes part (fusion, narrower QRS), and now and then a beat is AV-nodal only (narrow).
+    let preexcitation;
+    if (viaAP) {
+      const ms = rrPrev * 1000;
+      preexcitation = ms < 300 ? 0.85 + 0.15 * rng() : clamp(1.25 - ms / 800 + 0.25 * rng.normal(), 0.2, 1);
+      if (ms > 450 && rng() < 0.2) preexcitation = 0;
+    }
+    pendingV.push({ t: t + pr / 1000, kind: 'conducted', atrialRef: aEv, early: rrPrev < 0.62 * st.lastRR, aberrancy: aEv.aberrancy, preexcitation });
   }
 
   // Cycle length the ventricles have been running at before the recording starts (the QT has adapted to it).
@@ -604,6 +616,7 @@ export function simulate(spec, rng) {
         }
         let kind = p.kind;
         const extra = { focus: p.focus, interpolated: p.interpolated, fast: p.fast };
+        if (p.preexcitation !== undefined) extra.preexcitation = p.preexcitation;
         if (kind === 'conducted') {
           const ab = p.aberrancy;
           if (ab === true || (ab === 'auto' && p.early)) kind = 'aberrant';

@@ -37,7 +37,7 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 | `buildReport(ecg, ctx)` | `{ sections, … }` | The report content as data, to render your own way |
 | `describeTracing(ecg)` | `array` | Plain-language list of what the tracing contains, from the model's own events |
 | `checkSpec(spec)` | normalised spec | Validates a spec; throws with the valid choices for any unknown name or value |
-| `PRESETS`, `getPreset(id)`, `presetCategories()` | | The 168 named starting points |
+| `PRESETS`, `getPreset(id)`, `presetCategories()` | | The 169 named starting points |
 | `DEFAULT_HEART`, `DEFAULT_RHYTHM`, `TERRITORIES`, `FOCI`, `LEADS` | | Defaults and enumerations |
 
 ### createECG
@@ -93,14 +93,21 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
     "qrs": { "axis": 60, "rotation": 0, "amplitude": 1, "duration": 90 },   // rotation: + = early transition
     "t":   { "amplitude": 1, "axisShift": 0, "width": 1, "inverted": false },
     "qt":  { "qtc": 410, "formula": "bazett" },          // bazett | fridericia | framingham | hodges
+    //  A QTc or QRS duration you set is the one drawn. Left out, conditions add their typical change
+    //  (e.g. raised ICP, hypocalcaemia lengthen the QTc) and blocks get a typical width (LBBB 150,
+    //  RBBB 135, IVCD 125 ms). A set width below a block's definition is raised to it (BBB 120, IVCD 111).
     "st":  { "vector": { "axis": 60, "anterior": 0, "mv": 0.1 } },  // any custom ST injury vector
     "conduction":  { "rbbb": false | "incomplete" | true, "lbbb": false, "lafb": false, "lpfb": false,
                      "wpw": false | "left-lateral" | "posteroseptal" | "right-free-wall" | "anteroseptal", "ivcd": false },
     "hypertrophy": { "lvh": 0..2, "lvhStrain": false, "rvh": 0..2, "rvhStrain": false, "lae": false, "rae": false },
+    //  rvhStrain without rvh = acute RV strain (T inversion V1-V3 and inferior leads, e.g. massive PE)
     "infarcts": [ { "territory": "inferior", "stage": "acute", "size": 1 } ],
     //  territories: septal anteroseptal anterior anterolateral extensive-anterior lateral high-lateral
     //               inferior inferolateral inferoposterior posterior right-ventricular
-    //  stages: hyperacute | acute | subacute | evolving | old | ischemia | nstemi | aneurysm
+    //  stages: hyperacute | acute | subacute | evolving | reperfused | old | ischemia | nstemi | aneurysm
+    //  reperfused: reperfusion T waves of any wall, "pattern": "inverted" (default) | "biphasic"
+    //  (Wellens in the LAD territory is conditions.wellens). ischemia/nstemi: ST depression facing the
+    //  wall with ST elevation only in aVR, no reciprocal elevation elsewhere.
     "conditions": { "hyperkalemia": 0-4, "hypokalemia": 0-3, "hypercalcemia": 0-2, "hypocalcemia": 0-2,
                     "digoxin": true, "tca": 0-2, "sodiumChannel": 0-2, "pericarditis": true, "leftMain": 0-2.5,
                     "diffuseIschemia": 0-2.5, "wellens": "A"|"B", "deWinter": true, "brugada": 1|2,
@@ -116,6 +123,7 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
                  "exitBlock": 0, "flutterRate": 300, "flutterType": "typical|reverse", "fibAmplitude": 0.07 },
     "av":      { "pr": 160, "block": "none|first|wenckebach|mobitz2|fixed|variable|high-grade|complete",
                  "ratio": 2, "cycle": 4, "increment": 90, "erp": 330, "afRate": 110, "afIrregularity": 0.32 },
+    //  AF with conduction.wpw is pre-excited AF: afRate up to ~300, QRS width varies with pre-excitation
     "escape":  { "junctional": 40, "ventricular": 30, "junctionalEnabled": true, "ventricularEnabled": true,
                  "ventricularFocus": "LV-apex", "retrogradeP": false },
     "ectopy":  [ { "type": "PVC|PAC|PJC", "pattern": "random|bigeminy|trigeminy|quadrigeminy|couplet|run",
@@ -201,7 +209,7 @@ The review sheet lists each ECG element (rate, rhythm, axis, P wave, PR, QRS, ST
 ```js
 import { PRESETS, getPreset, presetCategories } from 'ecg-generator';
 
-PRESETS.length;                      // 168
+PRESETS.length;                      // 169
 getPreset('af').spec;                // the spec behind a preset
 Object.keys(presetCategories());     // ['Sinus', 'Atrial', …]
 ```

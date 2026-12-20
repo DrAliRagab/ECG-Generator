@@ -27,7 +27,12 @@ export const DEFAULT_HEART = {
 };
 
 export function resolveHeart(h) {
-  return deepMerge(DEFAULT_HEART, h || {});
+  const out = deepMerge(DEFAULT_HEART, h || {});
+  // Values the spec set itself, rather than inherited defaults. A condition (bundle branch block, raised
+  // ICP, …) supplies its typical QRS width or QTc only where the spec left it open; a value the spec
+  // gives is the one the tracing shows.
+  out.explicit = { qrsDuration: h?.qrs?.duration != null, qtc: h?.qt?.qtc != null };
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -104,6 +109,7 @@ export function correctQT(qt, rrSec, formula = 'bazett') {
 function effectiveQtc(heart) {
   const c = heart.conditions || {};
   let qtc = heart.qt.qtc;
+  if (heart.explicit && heart.explicit.qtc) return qtc; // the spec's own QTc is the one measured
   if (c.hypercalcemia) qtc -= 60 * level(c.hypercalcemia, 2);
   if (c.hypocalcemia) qtc += 70 * level(c.hypocalcemia, 2);
   if (c.digoxin) qtc -= 40;
@@ -285,11 +291,15 @@ function buildSupraventricular(heart, opts) {
   if (hyp.rvh && !hyp.lvh && !c.paediatric) { axis = Math.max(axis, 75 + 10 * hyp.rvh); rot -= 8 * hyp.rvh; }
   if (c.dextroAxis) axis = c.dextroAxis;
 
-  // QRS widening
-  if (lbbb) D = Math.max(D, 150);
-  else if (rbbb === 'complete') D = Math.max(D, 135);
+  // QRS widening. Without a width in the spec each block gets a typical one (LBBB 150, RBBB 135, IVCD
+  // 125 ms). A width the spec gives is kept, raised if needed to the block's definition (AHA/ACCF/HRS
+  // 2009: complete LBBB and RBBB >= 120 ms, non-specific IVCD > 110 ms): a block narrower than that is
+  // not that block.
+  const xD = !!(heart.explicit && heart.explicit.qrsDuration) && !aberrant;
+  if (lbbb) D = xD ? Math.max(D, 120) : Math.max(D, 150);
+  else if (rbbb === 'complete') D = xD ? Math.max(D, 120) : Math.max(D, 135);
   else if (rbbb === 'incomplete') D = Math.max(D, 105);
-  if (cond.ivcd) D = Math.max(D, 125);
+  if (cond.ivcd) D = xD ? Math.max(D, 111) : Math.max(D, 125);
   if (cond.lafb || cond.lpfb) D += 10;
   if (hyp.lvh) D += 10 * hyp.lvh;
   if (hk >= 4) D = Math.max(D * 2.2, 200);
@@ -303,7 +313,11 @@ function buildSupraventricular(heart, opts) {
   // the normally conducted forces follow WPW_DELAY ms later. QRS onset (t = 0) is the delta onset, so
   // the reported PR and QRS duration (D + delay) are what the tracing actually shows.
   let preDelay = 0;
-  if (cond.wpw) preDelay = WPW_DELAY;
+  // Degree of pre-excitation, 0-1. Left unset it is the fixed fusion of a manifest pathway in sinus rhythm
+  // (0.5). In pre-excited AF the rhythm engine sets it per beat: near 1 for a beat carried entirely by the
+  // pathway (widest QRS), lower for fusion with AV-nodal conduction, 0 for a purely AV-nodal (narrow) beat.
+  const pex = cond.wpw ? clamp(opts.preexcitation ?? 0.5, 0, 1) : 0;
+  if (pex > 0) preDelay = WPW_DELAY * (0.5 + pex);
 
   const comps = [];
   // MBBB: the left-sided activation is itself slow (diffuse LV conduction disease), so the LV forces
@@ -422,7 +436,7 @@ function buildSupraventricular(heart, opts) {
     for (const cpt of comps) if (cpt.tag === 'main') cpt.v = add(cpt.v, scale(unit([0.1, -0.13, -1]), (full ? 0.95 : 0.5) * ampScale));
   }
 
-  if (cond.wpw) {
+  if (pex > 0) {
     const pw = cond.wpw === true ? 'left-lateral' : cond.wpw;
     const dirs = {
       'left-lateral': dirFromAngles(105, 50),
@@ -434,12 +448,13 @@ function buildSupraventricular(heart, opts) {
     // Fusion: part of the ventricle is pre-excited, so the normally-conducted forces shrink.
     // The AV-node wavefront arrives ~30 ms after the pathway one, so the normal forces are also delayed;
     // the delta wave itself is a slow ramp (long upslope) that the faster normal QRS then rides on.
-    for (const cpt of comps) if (!cpt.leads) cpt.v = scale(cpt.v, 0.65);
+    for (const cpt of comps) if (!cpt.leads) cpt.v = scale(cpt.v, 1 - 0.7 * pex);
     // A left free-wall pathway pre-excites the very LV region whose late posterior force makes the V1 S wave,
     // so V1 becomes R-dominant ("type A" WPW).
-    if (pw === 'left-lateral') for (const cpt of comps) if (cpt.tag === 'main') cpt.v = add(cpt.v, scale(unit([0, 0, -1]), Math.max(0, cpt.v[2]) * 0.75));
+    if (pw === 'left-lateral') for (const cpt of comps) if (cpt.tag === 'main') cpt.v = add(cpt.v, scale(unit([0, 0, -1]), Math.max(0, cpt.v[2]) * 1.5 * pex));
     // slow ramp that starts at QRS onset (t - 2.3*sl ≈ 0) and is overtaken by the normal forces
-    comps.push({ type: 'g', t: 58, sl: 25, sr: 42, v: scale(d, 0.8 * ampScale), tag: 'delta' });
+    const dw = 0.5 + pex;
+    comps.push({ type: 'g', t: 58 * dw, sl: 25 * dw, sr: 42 * dw, v: scale(d, 0.8 * (0.6 + 0.8 * pex) * ampScale), tag: 'delta' });
   }
 
   // --- Infarcts (Q waves / loss of forces); ST & T handled later
@@ -543,12 +558,14 @@ function buildSupraventricular(heart, opts) {
     // MBBB: T discordant to the broad superior QS of the inferior leads (upright T in II, III, aVF)
     if (cond.mbbb) tVec = add(tVec, scale(dirFromAngles(95, 10), 0.28));
   }
-  if (cond.wpw) tVec = add(tVec, scale(dirFromAngles(105, 50), -0.12));
+  if (pex > 0) tVec = add(tVec, scale(dirFromAngles(105, 50), -0.24 * pex));
   if (hyp.lvh && (hyp.lvhStrain || hyp.lvh >= 1.2)) {
     tVec = add(scale(tVec, 0.15), scale(mainDir, -0.6));
     stVec = add(stVec, scale(mainDir, -0.15));
   }
-  if (hyp.rvh && hyp.rvhStrain) {
+  // RV strain (right precordial and inferior T inversion) is a repolarisation change of a pressure-loaded
+  // RV: it comes with chronic RVH, but also on its own in acute RV dilatation (massive PE), without RVH.
+  if (hyp.rvhStrain) {
     // RV strain: repolarisation discordant to the dominant RV (rightward-anterior-inferior) force, so T
     // inverts in V1-V3 and the inferior leads (II, III, aVF), with slight ST depression there
     const rvs = unit([0.4, -0.5, 0.75]);
@@ -599,6 +616,8 @@ function buildSupraventricular(heart, opts) {
     // "cerebral" T waves: widespread, deep, broad inversion; prominent U waves
     tVec = scale(dirFromAngles(50, 12), -1.25 * level(c.raisedICP, 1.5)); // giant, deepest V3-V5 (real SAH tracings)
     tSl *= 1.15; tSr *= 1.25;
+    // with a QTc set in the spec the broad T still ends at that QT instead of stretching past it
+    if (heart.explicit && heart.explicit.qtc) tPeak = qt - 2.3 * tSr;
     uAmp = 0.12;
   }
   if (c.hypothyroid) tVec = scale(tVec, 0.35);
@@ -629,6 +648,7 @@ function buildSupraventricular(heart, opts) {
 
   // Infarct ST / T changes
   const stLocal = {}, tLocal = {};
+  let reperfusionShift = false;
   for (const mi of infarcts) {
     const dir = unit(TERRITORIES[mi.territory] || TERRITORIES.anterior);
     const size = clamp(mi.size ?? 1, 0, 2);
@@ -653,6 +673,21 @@ function buildSupraventricular(heart, opts) {
       stVec = add(stVec, scale(dir, 0.12 * size));
       tVec = add(scale(tVec, 0.6), scale(dir, -0.35 * size));
       tSl *= 0.85; tSr *= 1.15;
+    } else if (stage === 'reperfused') {
+      // Reperfusion T waves: after the culprit artery reopens the ST returns to near baseline, R waves are
+      // preserved (no Q waves) and the T waves in the leads of that wall become biphasic with terminal
+      // inversion, or deeply and symmetrically inverted. In the LAD territory (V2-V3) this is Wellens
+      // syndrome (conditions.wellens); the same pattern follows reperfusion of the RCA or circumflex in
+      // the inferior or lateral leads.
+      stVec = add(stVec, scale(dir, 0.04 * size));
+      if (mi.pattern === 'biphasic') {
+        comps.push({ type: 'g', t: tPeak + 0.4 * tSr + 30, sl: 30, sr: 40, v: scale(dir, -0.45 * size), tag: 'reperfusionT' });
+        tVec = add(tVec, scale(dir, 0.1 * size));
+        if (!reperfusionShift) { tPeak -= 25; reperfusionShift = true; }
+      } else {
+        tVec = add(scale(tVec, 0.6), scale(dir, -0.6 * size));
+        tSl *= 0.8; tSr *= 1.1;
+      }
     } else if (stage === 'old') {
       tVec = add(scale(tVec, 0.8), scale(dir, -0.12 * size));
     } else if (stage === 'aneurysm') {
@@ -661,8 +696,23 @@ function buildSupraventricular(heart, opts) {
       stVec = add(stVec, scale(dir, ANEURYSM.st * size));
       tVec = add(scale(tVec, ANEURYSM.t), scale(dir, ANEURYSM.tDir * size));
     } else if (stage === 'nstemi' || stage === 'ischemia') {
-      // horizontal ST depression (a blunted, late T so the segment does not slope straight up into it)
-      stVec = add(stVec, scale(dir, ISCH.st * size));
+      // Subendocardial ischaemia: horizontal ST depression in the leads facing the ischaemic wall (a blunted,
+      // late T so the segment does not slope straight up into it). Unlike a transmural injury current it
+      // has no mirror-image ST elevation in the opposite leads: ST depression does not localise, and the
+      // only reciprocal elevation is in aVR. In the limb leads the ST vector of subendocardial ischaemia
+      // points toward the ventricular cavity (aVR) whatever the wall, so I, II, aVL, aVF fall and aVR rises;
+      // III is not raised (isolated aVL depression with III elevation is the mirror of an inferior STEMI).
+      // The chest leads are depressed only where they face the territory (never raised, e.g. V1-V2 in
+      // lateral ischaemia).
+      const k = ISCH.st * size; // < 0
+      const fr = [dir[0], dir[1], 0];
+      const frN = norm(fr);
+      const vf = frN > 1e-6 ? scale(dirFromAngles(-150, 0), -k * frN) : [0, 0, 0];
+      stVec = add(stVec, vf);
+      for (const L of ['V1', 'V2', 'V3', 'V4', 'V5', 'V6']) {
+        const target = k * Math.max(0, dot(PROJ[L], dir));
+        stLocal[L] = (stLocal[L] || 0) + target - dot(PROJ[L], vf);
+      }
       tVec = add(scale(tVec, ISCH.t), scale(dir, ISCH.tDir * size));
       tSl *= 0.8;
     }

@@ -23,8 +23,8 @@ const SPEC_CONDITION_ALIASES = {
 const SPEC_CONDUCTION_KEYS = ['rbbb', 'lbbb', 'lafb', 'lpfb', 'wpw', 'ivcd', 'mbbb'];
 const SPEC_HYPERTROPHY_KEYS = ['lvh', 'lvhStrain', 'rvh', 'rvhStrain', 'lae', 'rae', 'septal'];
 const SPEC_WPW_PATHWAYS = ['left-lateral', 'posteroseptal', 'right-free-wall', 'anteroseptal'];
-const SPEC_STAGES = ['hyperacute', 'acute', 'subacute', 'evolving', 'old', 'ischemia', 'nstemi', 'aneurysm'];
-const SPEC_STAGE_ALIASES = { ischaemia: 'ischemia', chronic: 'old', 'q-wave': 'old', stemi: 'acute' };
+const SPEC_STAGES = ['hyperacute', 'acute', 'subacute', 'evolving', 'reperfused', 'old', 'ischemia', 'nstemi', 'aneurysm'];
+const SPEC_STAGE_ALIASES = { ischaemia: 'ischemia', chronic: 'old', 'q-wave': 'old', stemi: 'acute', reperfusion: 'reperfused' };
 const SPEC_TERRITORY_ALIASES = { rv: 'right-ventricular', 'right-ventricle': 'right-ventricular', 'antero-septal': 'anteroseptal', 'antero-lateral': 'anterolateral', 'infero-lateral': 'inferolateral', 'infero-posterior': 'inferoposterior', 'inferior-posterior': 'inferoposterior', 'extensive': 'extensive-anterior' };
 const SPEC_ATRIAL = ['sinus', 'ectopic', 'wandering', 'mat', 'flutter', 'fibrillation', 'none'];
 const SPEC_ATRIAL_ALIASES = { af: 'fibrillation', afib: 'fibrillation', 'atrial-fibrillation': 'fibrillation', aflutter: 'flutter', 'atrial-flutter': 'flutter', wap: 'wandering', 'ectopic-atrial': 'ectopic' };
@@ -110,11 +110,15 @@ function specCheckHeart(h, where) {
   if (out.infarcts !== undefined && out.infarcts !== null) {
     if (!Array.isArray(out.infarcts)) throw new Error('heart.infarcts must be an array');
     out.infarcts = out.infarcts.map((mi) => {
-      const m = specCheckKeys('infarct', mi, ['territory', 'stage', 'size', 'qWaves', 'pseudo']);
+      const m = specCheckKeys('infarct', mi, ['territory', 'stage', 'size', 'qWaves', 'pseudo', 'pattern']);
       if (m.territory === undefined) throw new Error(`infarct needs a territory (valid: ${Object.keys(TERRITORIES).join(', ')})`);
       m.territory = specPickName('infarct territory', m.territory, Object.keys(TERRITORIES), SPEC_TERRITORY_ALIASES);
       if (m.stage !== undefined) m.stage = specPickName('infarct stage', m.stage, SPEC_STAGES, SPEC_STAGE_ALIASES);
       specNum('infarct size', m.size, { min: 0, max: 10 });
+      if (m.pattern !== undefined) {
+        if (m.stage !== 'reperfused') throw new Error('infarct pattern applies only to stage \'reperfused\'');
+        m.pattern = specPickName('reperfusion T-wave pattern', m.pattern, ['biphasic', 'inverted']);
+      }
       return m;
     });
   }
