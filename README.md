@@ -14,7 +14,7 @@
 
 ## Features
 
-- **168 presets** across sinus and atrial rhythms, SVT, AV block, ventricular rhythms, pacing, bundle branch and fascicular blocks, hypertrophy, ischaemia and infarction, electrolytes and drugs, channelopathies and artefacts.
+- **169 presets** across sinus and atrial rhythms, SVT, AV block, ventricular rhythms, pacing, bundle branch and fascicular blocks, hypertrophy, ischaemia and infarction, electrolytes and drugs, channelopathies and artefacts.
 - **Findings combine freely**: for example an inferior STEMI with Wenckebach block, RBBB and PVCs. Rhythms can change over time (VT degenerating to VF).
 - **Twelve consistent leads.** All leads come from one 3-D cardiac vector, so axis, reciprocal change and R-wave progression are always consistent. Einthoven's and Goldberger's laws always hold.
 - **Rhythms emerge from a conduction model**, not from pasted beats. Compensatory pauses, AV dissociation, capture and fusion beats and escape rhythms all come out of it.
@@ -65,7 +65,7 @@ git clone https://github.com/DrAliRagab/ECG-Generator.git
 cd ECG-Generator
 npm start            # interactive app at http://localhost:5173
 npm test             # 1,200+ checks
-npm run gallery      # all 168 presets + index.html in out/gallery/
+npm run gallery      # all 169 presets + index.html in out/gallery/
 ```
 
 ## Clinical examples
@@ -133,7 +133,7 @@ src/            the library (ES modules, no dependencies)
   leads.js        Dower projection, derived limb leads, dextrocardia, electrode reversal
   generator.js    pipeline + measurements      validate.js   spec validation (checkSpec)
   render-svg.js   paper, layouts, calibration  render-pdf.js PDF writer, review sheet
-  presets.js      168 presets                  litfl.js      summaries + further-reading links
+  presets.js      169 presets                  litfl.js      summaries + further-reading links
 web/            interactive app        cli.mjs   command line      dist/   standalone HTML
 docs/           developer API, clinical examples
 scripts/        build, demo site, PDF library export      test/   verification suite

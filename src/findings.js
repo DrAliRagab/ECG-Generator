@@ -13,7 +13,10 @@ const FD_FOCUS = (f) => (Array.isArray(f) ? f.map((x) => FD_FOCUS(x)).join('; ')
 const FD_LEVEL = (v, max) => (typeof v === 'number' && max ? (v >= max * 0.75 ? 'marked' : v >= max * 0.4 ? 'moderate' : 'mild') : '');
 
 const FD_CONDITIONS = {
-  hyperkalemia: (v) => `Hyperkalaemia, stage ${Number(v) || 1} of 4 (${['', 'peaked T waves', 'flattened P, wider QRS', 'no P waves, very wide QRS', 'sine-wave pattern'][Math.min(4, Number(v) || 1)]})`,
+  hyperkalemia: (v) => {
+    const s = Math.min(4, Math.max(1, Number(v) || 1));
+    return `Hyperkalaemia, stage ${s} of 4 (${['', 'peaked T waves', 'flattened P, wider QRS', 'no P waves, very wide QRS', 'sine-wave pattern'][Math.floor(s)]})`;
+  },
   hypokalemia: () => 'Hypokalaemia (T flattening, ST depression, prominent U waves)',
   hypercalcemia: () => 'Hypercalcaemia (short ST segment and QT)',
   hypocalcemia: () => 'Hypocalcaemia (long ST segment, prolonged QT)',
@@ -47,6 +50,7 @@ const FD_STAGE = {
   hyperacute: (t) => `Hyperacute T waves in the ${t} leads (very early infarction)`,
   acute: (t) => `Acute ${t} STEMI (ST elevation with reciprocal change)`,
   evolving: (t) => `Evolving ${t} infarction (Q waves, ST elevation settling, T inversion)`,
+  reperfused: (t) => `Reperfusion T waves in the ${t} leads (ST back near baseline, preserved R waves, biphasic or deeply inverted T waves)`,
   old: (t) => `Old ${t} infarction (pathological Q waves)`,
   ischemia: (t) => `${t[0].toUpperCase() + t.slice(1)} ischaemia (ST depression / T-wave inversion)`,
   aneurysm: (t) => `${t[0].toUpperCase() + t.slice(1)} left ventricular aneurysm (persistent ST elevation with Q waves)`,
@@ -195,7 +199,8 @@ function fdHeart(h, r) {
 
   const y = h.hypertrophy || {};
   if (y.lvh) hyp.push(`Left ventricular hypertrophy (increased voltage)${y.lvhStrain ? ' with strain pattern (lateral ST depression and T inversion)' : ''}`);
-  if (y.rvh && !cdn.paediatric) hyp.push(`Right ventricular hypertrophy (right axis, dominant R in V1)${y.rvhStrain ? ' with RV strain (T inversion V1–V3)' : ''}`);
+  if (y.rvh && !cdn.paediatric) hyp.push(`Right ventricular hypertrophy (right axis, dominant R in V1)${y.rvhStrain ? ' with RV strain (T inversion V1–V3 and inferior leads)' : ''}`);
+  else if (y.rvhStrain) hyp.push('Right ventricular strain pattern without hypertrophy (T inversion V1–V3 and inferior leads), as in acute RV pressure overload such as pulmonary embolism');
   if (y.septal) hyp.push('Septal hypertrophy (deep narrow septal Q waves)');
   if (y.lae) hyp.push('Left atrial enlargement (broad notched P in II, biphasic P in V1)');
   if (y.rae) hyp.push('Right atrial enlargement (tall peaked P in II)');

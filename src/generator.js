@@ -66,6 +66,7 @@ export function generateECG(spec = {}) {
       focus: v.focus,
       fast: v.fast,
       fusion: v.fusion,
+      preexcitation: v.preexcitation,
       torsadesPhase: v.torsadesPhase,
       amplitude: v.amplitude,
       alternans: v.alternans,

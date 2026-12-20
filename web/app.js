@@ -258,7 +258,7 @@ function buildFoci() {
   }
 }
 
-const STAGES = [['hyperacute', 'Hyperacute T'], ['acute', 'Acute (STEMI)'], ['evolving', 'Evolving (Q + T inv.)'], ['old', 'Old (Q waves)'], ['ischemia', 'Ischaemia (ST ↓)']];
+const STAGES = [['hyperacute', 'Hyperacute T'], ['acute', 'Acute (STEMI)'], ['evolving', 'Evolving (Q + T inv.)'], ['reperfused', 'Reperfused (T inv., no Q)'], ['old', 'Old (Q waves)'], ['ischemia', 'Ischaemia (ST ↓)']];
 function renderInfarcts() {
   const box = $('#infarcts');
   box.innerHTML = '';
