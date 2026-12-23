@@ -1,3 +1,6 @@
+import { leadLandmarks } from '../measurements/amplitudes.js';
+import { visibleP } from '../measurements/landmarks.js';
+
 // Preserve the distinction between model times and observations in a particular lead.
 export function teachingMarks(ecg, lead) {
   const sign = lead.startsWith('-') ? -1 : 1;
@@ -9,10 +12,9 @@ export function teachingMarks(ecg, lead) {
     if (t >= 0 && t < ecg.duration) marks.push({ group, label, t, end, why, mv: voltage(t) });
   }
   for (const a of ecg.sim.atrial) {
-    const { rhythm, heart } = ecg.sim.segments[a.seg];
+    const { rhythm } = ecg.sim.segments[a.seg];
     const vm = rhythm.ventricular.mechanism;
-    if (['fib','flutter'].includes(a.kind) || ['vf','ventricular-flutter'].includes(vm) ||
-        heart.conditions.hyperkalemia >= 3 || heart.p.amplitude === 0) continue;
+    if (!visibleP(ecg,a)) continue;
     const independent = rhythm.av.block === 'complete' || ['vt','aivr','polymorphic-vt','torsades','bidirectional'].includes(vm);
     const blocked = !a.conducted && !independent && !['paced','retrograde'].includes(a.kind) && rhythm.pacing.mode === 'none';
     const why = blocked ? 'Non-conducted P: the model produced no ventricular activation from this impulse.'
@@ -31,6 +33,17 @@ export function teachingMarks(ecg, lead) {
     const capture = activations.some(v => v.kind === 'paced' && Math.abs(v.t - s.t - 0.002) < 0.001);
     add('Pacing', `${s.chamber} spike`, s.t, capture ? 'Spike followed by paced activation (capture).' : 'No paced activation followed this spike.');
   }
+  for (const {kind,t,delta,beatIndex} of leadLandmarks(ecg,lead)) {
+    const component = tag=>ecg.beats[beatIndex].components.some(c=>c.tag===tag);
+    if (kind==='ST60') {
+      let label = 'ST';
+      if (component('st')) label = delta > 0.05 ? 'ST ↑' : delta < -0.05 ? 'ST ↓' : 'ST';
+      add('J / ST',label,t,`Estimated ST displacement ${delta.toFixed(2)} mV at J + 60 ms versus 20 ms before QRS. Noise and overlapping waves affect this estimate.`);
+    } else if (kind==='R') add('QRS',kind,t,'Largest positive deflection in the model QRS window.');
+    else if (kind==='S') add('QRS',kind,t,'Negative deflection after the dominant R.');
+    else add('QRS',kind,t,component('q') && -delta>=0.1 ?
+      'Negative deflection with a model infarct component (possible pathological Q wave).' : 'Initial negative deflection in the QRS window.');
+  }
   ecg.beats.forEach((b, i) => {
     const t = b.t, next = ecg.beats[i + 1], prev = ecg.beats[i - 1];
     if (t < 0 || t >= ecg.duration) return;
@@ -47,44 +60,16 @@ export function teachingMarks(ecg, lead) {
         add('Beats', 'Pause', t, 'Possible compensatory pause: the two surrounding RR intervals total about two sinus cycles.', next.t);
       }
     }
-    const j = t + b.qrsDuration / 1000;
-    const stop = Math.min(ecg.duration, next?.t ?? ecg.duration);
-    if (j >= stop) return;
-    const baseline = voltage(Math.max(0, t - 0.02));
-    const component = tag => b.components.find(c => c.tag === tag);
-    // Largest deflections in the model QRS window. QS complexes have no positive R.
-    const peak = (from, to, polarity) => {
-      let best = -1, size = 0.04;
-      for (let k = from; k < to; k++) {
-        const value = polarity * (sign * samples[k] - baseline);
-        if (value > size) { best = k; size = value; }
-      }
-      return best;
-    };
-    const r = peak(index(t), index(j), 1);
-    const q = peak(index(t), r < 0 ? index(j) : r, -1);
-    const s = peak(r + 1, r < 0 ? 0 : index(j), -1);
-    if (q >= 0) {
-      const pathologic = component('q') && baseline - voltage(q / ecg.fs) >= 0.1;
-      add('QRS', r < 0 ? 'QS' : 'Q', q / ecg.fs, pathologic ?
-        'Negative deflection with a model infarct component (possible pathological Q wave).' : 'Initial negative deflection in the QRS window.');
-    }
-    if (r >= 0) add('QRS', 'R', r / ecg.fs, 'Largest positive deflection in the model QRS window.');
-    if (s >= 0) add('QRS', 'S', s / ecg.fs, 'Negative deflection after the dominant R.');
-    for (const [tag, label, reason] of [['t','T','Ventricular repolarisation'],['u','U','Late U-wave component'],['delta','Delta','Early pre-excitation via an accessory pathway']]) {
-      const c = component(tag);
-      if (c && t + c.t / 1000 < stop) add('T / U / Delta', label, t + c.t / 1000, `${reason}: model component centre; visibility depends on lead and overlap.`);
-    }
-    add('J / ST', 'J', j, 'Model QRS end and start of the ST segment.');
-    if (j + 0.06 < stop && t >= 0.02) {
-      const delta = voltage(j + 0.06) - baseline;
-      // A rising T wave alone can move the sample away from baseline. Reserve
-      // directional labels for beats with a modelled ST displacement.
-      let label = 'ST';
-      if (component('st')) label = delta > 0.05 ? 'ST ↑' : delta < -0.05 ? 'ST ↓' : 'ST';
-      add('J / ST', label, j + 0.06, `Estimated ST displacement ${delta.toFixed(2)} mV at J + 60 ms versus 20 ms before QRS. Noise and overlapping waves affect this estimate.`);
-    }
   });
+  const reasons = {T:'Ventricular repolarisation',U:'Late U-wave component',Delta:'Early pre-excitation via an accessory pathway'};
+  for (const {kind,t,source,eventIndex} of ecg.landmarks) {
+    if (source!=='beats' || ecg.beats[eventIndex].t<0) continue;
+    if (kind==='J') add('J / ST','J',t,'Model QRS end and start of the ST segment.');
+    if (kind.endsWith('-centre')) {
+      const label = kind.split('-')[0];
+      add('T / U / Delta',label,t,`${reasons[label]}: model component centre; visibility depends on lead and overlap.`);
+    }
+  }
   return marks.sort((a,b) => a.t - b.t);
 }
 

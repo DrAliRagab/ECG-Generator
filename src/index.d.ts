@@ -54,7 +54,20 @@ export interface Measurements {
   beatCounts: Record<string, number>;
 }
 
+export interface ModelLandmark {
+  kind: 'P-onset'|'P-end'|'QRS-onset'|'J'|'T-centre'|'T-end'|'U-centre'|'Delta-centre'|'A-spike'|'V-spike';
+  t: number; sample: number; seg: number;
+  source: 'atrial'|'beats'|'spikes'; eventIndex: number;
+}
+export type DisplayLead = LeadName | `-${LeadName}`;
+export interface LeadLandmark {
+  kind: 'Q'|'QS'|'R'|'S'|'ST60'; lead: DisplayLead; beatIndex: number;
+  t: number; sample: number; seg: number; mv: number; delta: number;
+}
+export function leadLandmarks(ecg: ECG, lead: DisplayLead): LeadLandmark[];
+
 export interface ECG {
+  landmarks: ModelLandmark[];
   /** Optional pre-recording dipole, in left, inferior and posterior coordinates. */
   vector?: { xyz: [Float32Array, Float32Array, Float32Array]; projection: Record<LeadName, [number, number, number]> };
   /** Signals in mV, one sample per 1/fs seconds. */

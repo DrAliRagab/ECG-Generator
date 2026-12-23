@@ -22,6 +22,7 @@ export { DEFAULT_HEART, TERRITORIES, FOCI } from './engine/morphology.js';
 export { DEFAULT_RHYTHM } from './engine/rhythm.js';
 export { LEADS } from './engine/leads.js';
 export { checkSpec } from './validation/spec.js';
+export { leadLandmarks } from './measurements/amplitudes.js';
 
 /**
  * options: {

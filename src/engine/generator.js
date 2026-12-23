@@ -5,6 +5,7 @@ import { makeRng } from './math.js';
 import { buildProjection, applyLeadReversal } from './leads.js';
 import { buildP, buildQRST } from './morphology.js';
 import { measure } from '../measurements/intervals.js';
+import { modelLandmarks } from '../measurements/landmarks.js';
 import { simulate } from './rhythm.js';
 import { checkSpec } from '../validation/spec.js';
 import { renderPlaced, project } from './synth.js';
@@ -57,7 +58,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
     const opts = { kind, axis: a.axis, variation: { amp: 1 + 0.03 * rng.normal() } };
     if (a.shape) { opts.pd = [100, 80, 120][a.shape]; opts.variation.amp *= [1, 0.75, 1.3][a.shape]; }
     const p = buildP(heart, opts);
-    if (includeVector) a.waveDuration = p.duration;
+    a.waveDuration = p.duration;
     if (spec.physiology) orientComponents(p.components, spec.physiology, Math.sin(2*Math.PI*r.atrial.respRate*a.t/60));
     placed.push({ origin: a.t, components: p.components, type: 'P' });
   }
@@ -130,6 +131,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
+  ecg.landmarks = modelLandmarks(ecg);
   if (includeVector) {
     ecg.vector = { xyz: vcg, projection: applyLeadReversal(chestPlacement(projection,spec.recording?.placement), spec.leadReversal) };
   }

@@ -6,6 +6,8 @@ import { generateECG, checkSpec, PRESETS, resolveDisplay, renderSVG, renderPDF, 
 import { recordingJSON } from '../src/export/json.js';
 import { recordingCache } from '../src/runtime/recording.js';
 import { simulationRunner, simulateMessage } from '../src/runtime/simulation.js';
+import { leadLandmarks, getPreset } from '../src/index.js';
+import { teachingMarks } from '../src/education/explanations.js';
 
 test('all production modules are bundled once, imports resolve and simulation stays independent of presentation', async () => {
   const root = new URL('../',import.meta.url);
@@ -35,6 +37,56 @@ test('recording export replays resolved defaults and samples', () => {
   const replay = checkSpec(JSON.parse(recordingJSON(e,e.spec)));
   assert.deepEqual(replay,{seed:12,fs:1000,duration:10});
   assert.deepEqual(generateECG(replay).leads,e.leads);
+});
+
+test('model landmarks link visible instants to events even for clipped or segmented beats', () => {
+  const example = id=>generateECG({...getPreset(id).spec,seed:7});
+  const types = e=>new Set(e.landmarks.map(m=>m.kind));
+  for (const id of ['af','vf-coarse','asystole','flutter-2to1','hyperk-severe']) {
+    assert.ok(!types(example(id)).has('P-onset'),id);
+  }
+  assert.ok(!types(example('vt')).has('T-end'));
+  assert.ok(types(example('wpw')).has('Delta-centre'));
+  const paced = types(example('paced-ddd'));
+  assert.ok(paced.has('A-spike') && paced.has('V-spike'));
+  const flat = generateECG({seed:7,heart:{p:{amplitude:0},t:{amplitude:0},u:{amplitude:0}}});
+  assert.deepEqual(types(flat),new Set(['QRS-onset','J']));
+  const local = generateECG({seed:7,heart:{u:{amplitude:0},extraComponents:[
+    {type:'g',t:480,sl:15,sr:15,leads:{V1:.1},tag:'u'},
+  ]}});
+  assert.ok(types(local).has('U-centre'));
+  const e = generateECG({seed:7,duration:4.067,fs:250,segments:[{duration:2},{rhythm:{atrial:{rate:95}}}]});
+  assert.ok(e.landmarks.some(m=>m.seg===1));
+  let last = 0;
+  for (const m of e.landmarks) {
+    assert.ok(m.t>=last && m.t<e.duration);
+    last=m.t;
+    assert.equal(m.sample,Math.min(e.leads.I.length-1,Math.round(m.t*e.fs)));
+    const event = (m.source==='beats'?e.beats:e.sim[m.source])[m.eventIndex];
+    assert.equal(m.seg,event.seg);
+    if (m.kind==='J') assert.equal(m.t,event.t+event.qrsDuration/1000);
+    if (m.kind==='P-end') assert.equal(m.t,event.t+event.waveDuration/1000);
+  }
+  for (const id of ['torsades','hyperk-sine','old-inferior','stemi-inferior']) {
+    assert.ok(example(id).landmarks.length);
+  }
+});
+
+test('observations match noisy samples and teaching marks, including inverted and flat leads', () => {
+  const e = generateECG({seed:7,fs:250,noise:{muscle:.03},duration:4.067});
+  assert.deepEqual(e.landmarks,generateECG({...e.spec,noise:false}).landmarks);
+  assert.throws(()=>leadLandmarks(e,'V7'),/Unknown lead/);
+  for (const lead of ['II','-II']) {
+    const marks = teachingMarks(e,lead);
+    const points = leadLandmarks(e,lead);
+    assert.ok(points.some(m=>m.kind==='R') && points.some(m=>m.kind==='ST60'));
+    for (const p of points) {
+      assert.equal(p.mv,e.leads.II[p.sample]*(lead==='II'?1:-1));
+      assert.ok(marks.some(m=>m.t===p.t && m.mv===p.mv));
+    }
+  }
+  e.leads.II.fill(0);
+  assert.ok(leadLandmarks(e,'II').every(p=>p.kind==='ST60' && p.delta===0));
 });
 
 test('transfer all lead buffers, surface engine errors and discard superseded generations', () => {

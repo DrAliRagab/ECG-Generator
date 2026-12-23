@@ -8,7 +8,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const order = [
   'src/engine/math.js', 'src/engine/leads.js', 'src/engine/morphology.js', 'src/engine/phys-profile.js', 'src/engine/phys-recording.js', 'src/engine/rhythm.js',
   'src/validation/parameters.js', 'src/validation/spec.js', 'src/engine/synth.js',
-  'src/engine/artifacts.js', 'src/measurements/axis.js', 'src/measurements/intervals.js', 'src/engine/generator.js',
+  'src/engine/artifacts.js', 'src/measurements/axis.js', 'src/measurements/intervals.js',
+  'src/measurements/landmarks.js', 'src/measurements/amplitudes.js', 'src/engine/generator.js',
   'src/runtime/simulation.js', 'web/worker.js',
   'src/validation/display.js', 'src/render/svg.js', 'src/export/json.js', 'src/measurements/criteria.js', 'src/export/report.js',
   'src/render/pdf.js', 'src/export/html.js', 'src/litfl.js', 'src/presets.js', 'src/index.js',
