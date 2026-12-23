@@ -2,6 +2,7 @@
 // gives a true 25 mm/s, 10 mm/mV tracing.
 
 import { filterCaption } from '../engine/phys-recording.js';
+import { resolveDisplay } from '../validation/display.js';
 
 export const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
 
@@ -67,41 +68,10 @@ function leadData(leads, name) {
   return key === name ? a : a.map((v) => -v);
 }
 
-const SVG_LAYOUTS = ['3x4', 'cabrera', '6x2', '12x1', 'strip'];
-
-// Shared by SVG, PDF and HTML. Validate before stepping through rows or samples.
-function checkRenderOptions(opts, layout) {
-  if (!SVG_LAYOUTS.includes(layout)) throw new Error(`Unknown layout "${layout}" (valid: ${SVG_LAYOUTS.join(', ')})`);
-  for (const [name, choices] of [['theme', GRID_THEMES], ['paperStyle', PAPER_STYLES]]) {
-    const value = opts[name];
-    if (value == null || (name === 'theme' && typeof value === 'object' && !Array.isArray(value))) continue;
-    if (typeof value !== 'string' || !Object.hasOwn(choices, value)) {
-      throw new Error(`Unknown ${name} "${value}" (valid: ${Object.keys(choices).join(', ')})`);
-    }
-  }
-  for (const name of ['speed', 'gain', 'rowDuration', 'duration', 'rowHeight', 'lineWidth', 'margin']) {
-    const value = opts[name];
-    if (value == null) continue;
-    const min = name === 'margin' ? 0 : name === 'rowDuration' ? 0.1 : 0.001;
-    if (!Number.isFinite(value) || value < min || value > 1000) {
-      throw new Error(`${name} must be a finite number between ${min} and 1000`);
-    }
-  }
-  for (const name of ['rhythmLeads', 'stripLeads']) {
-    const list = opts[name];
-    if (list != null && (!Array.isArray(list) || list.some((s) => typeof s !== 'string'))) {
-      throw new Error(`${name} must be an array of lead names`);
-    }
-  }
-  if (layout === 'strip' && (opts.stripLeads ?? opts.rhythmLeads)?.length === 0) {
-    throw new Error('A strip requires at least one lead');
-  }
-}
-
 /** Build row/cell structure for a layout. Each cell: {lead, t0, t1}. */
 function buildRows(layout, duration, opts) {
   const rows = [];
-  const rl = opts.rhythmLeads ?? ['II'];
+  const rl = opts.rhythmLeads;
   if (layout === '3x4' || layout === 'cabrera') {
     const grid = layout === 'cabrera' ? LAYOUT_CABRERA : LAYOUT_3x4;
     const w = duration / 4;
@@ -117,8 +87,8 @@ function buildRows(layout, duration, opts) {
     for (const lead of ['I', 'II', 'III', 'aVR', 'aVL', 'aVF', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6']) rows.push([{ lead, t0: 0, t1: duration }]);
   } else {
     // 'strip': long rhythm strip(s), wrapped every rowDuration seconds
-    const leads = opts.stripLeads ?? rl;
-    const rowDur = Math.min(opts.rowDuration ?? 10, duration);
+    const leads = opts.stripLeads;
+    const rowDur = Math.min(opts.rowDuration, duration);
     for (let t = 0; t < duration - 1e-6; t += rowDur) {
       for (const lead of leads) rows.push([{ lead, t0: t, t1: Math.min(duration, t + rowDur), timeLabel: leads.length === 1 || lead === leads[0] }]);
     }
@@ -155,12 +125,10 @@ function tracePoints(arr, fs, t0, t1, x0, yBase, speed, gain, resolutionMm = 0.1
  *         header, footer, measurements, lineWidth, rowHeight, clip, filterLabel, info }
  */
 export function renderSVG(ecg, opts = {}) {
-  const layout = opts.layout ?? '3x4';
-  checkRenderOptions(opts, layout);
-  const speed = opts.speed ?? 25;
-  const gain = opts.gain ?? 10;
-  const themes = PAPER_STYLES[opts.paperStyle] || GRID_THEMES;
-  const theme = typeof opts.theme === 'object' && opts.theme ? { ...themes.red, ...opts.theme } : themes[opts.theme ?? 'red'] || themes.red;
+  opts = resolveDisplay(opts);
+  const { layout, speed, gain } = opts;
+  const themes = PAPER_STYLES[opts.paperStyle];
+  const theme = typeof opts.theme === 'object' ? { ...themes.red, ...opts.theme } : themes[opts.theme];
   const duration = Math.min(opts.duration ?? ecg.duration, ecg.duration);
   const rows = buildRows(layout, duration, opts);
   const compactHeader = opts.header === 'compact'; // one line on the paper: title (+ subtitle) left, info right

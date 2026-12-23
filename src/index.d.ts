@@ -134,6 +134,8 @@ export function createECG(options?: CreateECGOptions): { svg: string; ecg: ECG; 
 export function generateECG(spec?: ECGSpec): ECG;
 export function generateECG(spec: ECGSpec, options: { includeVector: true }): ECG & { vector: NonNullable<ECG['vector']> };
 export function generateECG(spec: ECGSpec, options: { includeVector?: boolean }): ECG;
+export function resolveDisplay(options?: RenderOptions, preset?: RenderOptions): RenderOptions &
+  Required<Pick<RenderOptions, 'layout'|'speed'|'gain'|'theme'|'paperStyle'|'rowDuration'|'rhythmLeads'|'stripLeads'>>;
 export function renderSVG(ecg: ECG, opts?: RenderOptions): string;
 export function renderPDF(ecg: ECG, opts?: ReportOptions & { reviewSheet?: boolean }): Uint8Array;
 export function renderPDFCollection(

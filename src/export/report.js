@@ -13,6 +13,7 @@
 
 import { describeTracing } from '../measurements/criteria.js';
 import { recordingJSON } from './json.js';
+import { resolveDisplay } from '../validation/display.js';
 import { ageProfiles } from '../engine/phys-profile.js';
 import { filterCaption } from '../engine/phys-recording.js';
 
@@ -54,8 +55,8 @@ const LAYOUT_NAMES = {
  */
 export function buildReport(ecg, ctx = {}) {
   const m = ecg.measurements || {};
-  const d = ctx.display || {};
-  const speed = d.speed ?? 25, gain = d.gain ?? 10;
+  const d = resolveDisplay(ctx.display);
+  const { speed, gain } = d;
   const spec = ecg.spec ?? ctx.spec ?? {};
   const heart = spec.heart ?? {};
   const formula = QT_FORMULA[m.qtcFormula ?? heart.qt?.formula] ?? 'Bazett';
@@ -145,7 +146,7 @@ export function buildReport(ecg, ctx = {}) {
   sections.push({ heading: 'Sources and further reading', blocks: src });
 
   // 5. Recording settings and how to read the paper
-  const leads = (d.layout === 'strip' ? d.stripLeads : d.rhythmLeads) || ['II'];
+  const leads = d.layout === 'strip' ? d.stripLeads : d.rhythmLeads;
   sections.push({
     heading: 'Recording settings',
     blocks: [{

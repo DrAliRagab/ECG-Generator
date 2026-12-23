@@ -6,6 +6,7 @@
 // Standard Helvetica fonts (WinAnsi), so no font is embedded; the source link is clickable.
 
 import { renderSVG } from './svg.js';
+import { resolveDisplay } from '../validation/display.js';
 import { buildReport, reportHeadline } from '../export/report.js';
 import { describeTracing } from '../measurements/criteria.js';
 import { filterCaption } from '../engine/phys-recording.js';
@@ -271,6 +272,7 @@ export function renderPDF(ecg, opts = {}) {
  * page streams (pass zlib.deflateSync in Node). Returns a Uint8Array.
  */
 export function renderPDFCollection(items, meta = {}) {
+  resolveDisplay(meta);
   const generatedAt = meta.generatedAt || new Date();
   const pages = [], outline = [];
   items.forEach(({ ecg, opts }, i) => {
@@ -443,6 +445,7 @@ function pdfTracingSheets(drawing, title, rec, ecgId) {
 }
 
 function pdfReviewPages(ecg, opts = {}) {
+  opts = resolveDisplay(opts);
   const generatedAt = opts.generatedAt || new Date();
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
@@ -454,7 +457,7 @@ function pdfReviewPages(ecg, opts = {}) {
   const mx = 8 * PDF_MM;
   const ecgId = `${opts.presetId || 'custom'} · seed ${ecg.seed}`;
 
-  const rec = `${opts.speed ?? 25} mm/s · ${opts.gain ?? 10} mm/mV · ${opts.filterLabel || filterCaption(ecg.spec?.recording)}`;
+  const rec = `${opts.speed} mm/s · ${opts.gain} mm/mV · ${opts.filterLabel || filterCaption(ecg.spec?.recording)}`;
 
   // ---- band columns (measured first: the About column grows with its content, the ECG takes the rest)
   const gap = 16, pad = 12;

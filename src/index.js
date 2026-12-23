@@ -14,8 +14,9 @@ import { renderPDF, renderPDFCollection } from './render/pdf.js';
 import { renderReportHTML } from './export/html.js';
 import { buildReport } from './export/report.js';
 import { describeTracing } from './measurements/criteria.js';
+import { resolveDisplay } from './validation/display.js';
 
-export { renderPDF, renderPDFCollection, renderReportHTML, buildReport, describeTracing };
+export { renderPDF, renderPDFCollection, renderReportHTML, buildReport, describeTracing, resolveDisplay };
 export { generateECG, renderSVG, PRESETS, getPreset, presetCategories, deepMerge };
 export { DEFAULT_HEART, TERRITORIES, FOCI } from './engine/morphology.js';
 export { DEFAULT_RHYTHM } from './engine/rhythm.js';
@@ -36,8 +37,8 @@ export function createECG(options = {}) {
   const spec = deepMerge(preset ? preset.spec : {}, options.spec || {});
   if (options.seed !== undefined) spec.seed = options.seed;
   if (options.duration !== undefined) spec.duration = options.duration;
-  const display = { ...(preset?.display || {}), ...options };
-  const layout = display.layout ?? '3x4';
+  const display = resolveDisplay(options, preset?.display);
+  const { layout } = display;
   if (layout === 'strip' && spec.duration === undefined) spec.duration = display.stripDuration ?? 10;
   const ecg = generateECG(spec);
   const meta = caseMetadata(preset, spec);

@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderPDF, renderReportHTML, createECG, PRESETS } from './src/index.js';
+import { renderPDF, renderReportHTML, createECG, PRESETS, resolveDisplay } from './src/index.js';
 import { caseMetadata } from './src/presets.js';
 
 const args = process.argv.slice(2);
@@ -140,12 +140,11 @@ const { svg, ecg, spec: fullSpec, preset } = createECG({
 const kind = opt.pdf || opt['true-scale'] || /\.pdf$/i.test(opt.out || '') ? 'pdf' : opt.html || /\.html?$/i.test(opt.out || '') ? 'html' : 'svg';
 let output = svg;
 if (kind !== 'svg') {
-  const d = { ...(preset?.display || {}), ...display() };
+  const d = resolveDisplay(display(),preset?.display);
   const ctx = {
     ...caseMetadata(preset, fullSpec),
     trueScale: !!opt['true-scale'],
     ...d,
-    layout: d.layout || '3x4',
     spec: fullSpec,
   };
   output = kind === 'pdf' ? renderPDF(ecg, ctx) : renderReportHTML(ecg, ctx);

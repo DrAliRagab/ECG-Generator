@@ -2,6 +2,7 @@ import {
   generateECG, renderSVG, renderPDF, renderReportHTML, describeTracing, checkSpec, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
+import { resolveDisplay } from '../src/validation/display.js';
 import { measureTool } from './tools.js';
 import { quizTool } from './quiz.js';
 import { monitorTool } from './monitor.js';
@@ -427,17 +428,16 @@ function uiToSpec(name) {
 // ------------------------------------------------------------------ generate & export
 function displayOpts() {
   const leads = ui('leads').value.split(',').map((x) => x.trim()).filter(Boolean);
-  return {
+  return resolveDisplay({
     layout: ui('layout').value,
-    rhythmLeads: leads.length ? leads : ['II'],
-    stripLeads: leads.length ? leads : ['II'],
-    rowDuration: ui('rowDuration').value === '' ? 10 : Number(ui('rowDuration').value),
+    rhythmLeads: leads.length ? leads : undefined,
+    rowDuration: ui('rowDuration').value === '' ? undefined : Number(ui('rowDuration').value),
     speed: Number(ui('speed').value),
     gain: Number(ui('gain').value),
     theme: ui('theme').value,
     paperStyle: state.paperStyle || 'light',
     title: ui('title').value || state.meta.title,
-  };
+  });
 }
 
 function showAbout(ecg) {
@@ -628,7 +628,7 @@ function applyPreset(p, spec) {
   state.spec = spec;
   state.jsonDirty = false;
   state.presetRef = p;
-  const { layout = '3x4', gain = 10, speed = 25, rowDuration = 10, rhythmLeads = ['II'], stripLeads = rhythmLeads } = p.display;
+  const { layout, gain, speed, rowDuration, rhythmLeads, stripLeads } = resolveDisplay(p.display);
   ui('layout').value = layout;
   ui('gain').value = gain;
   ui('speed').value = speed;
