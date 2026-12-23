@@ -21,6 +21,12 @@ function checkApp(presets) {
     el('#btnApplyJson').click();
   };
   const title = () => el('#ecg title')?.textContent;
+  const checkPaper = (svg,where) => {
+    check(svg?.querySelector('rect')?.getAttribute('fill')==='#ffffff' &&
+      svg.querySelector('pattern path[stroke="#e88a8a"]') && svg.querySelector('pattern path[stroke="#f7c9c9"]') &&
+      svg.querySelector('text[fill="#5a1d1d"]'),where+' white paper with original red grid and labels');
+  };
+  checkPaper(el('#ecg svg'),'default');
   exportsEnabled(true);
   el('#btnSeed').click();
   check(title() === 'Normal sinus rhythm', 'seed preserves title');
@@ -75,6 +81,8 @@ function checkApp(presets) {
     req.send();
     const report = new DOMParser().parseFromString(req.responseText, 'text/html');
     const pdf = atob(report.querySelector('#rhPdfData').content.textContent);
+    checkPaper(report.querySelector('svg'),'report');
+    check(pdf.includes('0.91 0.541 0.541 RG'),'red PDF grid');
     check(pdf.includes('/Tracing Do') === (scale === 'actual'), 'PDF scale ' + scale);
     const tracing = el('#ecg svg').innerHTML;
     apply(report.querySelector('pre').textContent);
@@ -130,6 +138,11 @@ function checkApp(presets) {
   el('#closeLibrary').click();
   select('normal');
   const originalPaper = el('#ecg').innerHTML;
+  change('[data-ui=theme]','bw');
+  el('#btnGen').click();
+  check(el('#ecg svg pattern path[stroke="#a8a8a8"]'),'monochrome remains opt-in');
+  el('#undo').click();
+  check(el('#ecg').innerHTML===originalPaper,'restore red grid');
   const atrialRate = '[data-path="rhythm.atrial.rate"]';
   change(atrialRate,93,'input');
   el('#btnGen').click();
@@ -170,7 +183,7 @@ function checkApp(presets) {
   exportsEnabled(true);
   el('#undo').click();
   check(warningBox.hidden,'undo clears warnings');
-  apply(JSON.stringify({duration:5,segments:[{duration:2},{duration:3,heart:{conduction:{lbbb:true,rbbb:true}}}]}));
+  apply(JSON.stringify({seed:7,duration:5,segments:[{duration:2},{duration:3,heart:{conduction:{lbbb:true,rbbb:true}}}]}));
   check(warningBox.textContent.includes('Segment 2: RBBB'),'segment guidance');
   el('#openCases').click();
   change('#caseName','Both blocks');
@@ -198,6 +211,8 @@ function checkApp(presets) {
     req.send();
     saved[this.download] = req.responseText;
   };
+  el('#btnSvg').click();
+  checkPaper(new DOMParser().parseFromString(saved['normal-sinus-rhythm.svg'],'image/svg+xml').documentElement,'SVG download');
   tool('Measure');
   change('#zoom', 200, 'input');
   const drag = () => {
@@ -242,6 +257,7 @@ function checkApp(presets) {
   change('#format', 'Free text');
   change('#feedback', 'End of exam');
   el('#startQuiz').click();
+  checkPaper(el('#toolBody .sheet svg'),'quiz');
   check(el('#toolBody title').textContent === 'Practice ECG' && !el('#printKey') && !el('#toolBody').textContent.includes('Vent. rate'), 'blind quiz');
   const quizTrace = el('#toolBody svg').innerHTML;
   el('#printQuestions').click();
@@ -388,6 +404,7 @@ function checkApp(presets) {
   el('#sameSeed').click();
   el('#highlight').click();
   check(el('#stripB svg g rect'), 'changed regions');
+  checkPaper(el('#stripA svg'),'comparison');
   point(el('#stripA svg'),'pointerdown',25,20);
   point(el('#stripA svg'),'pointerup',50,20);
   check(el('#compareReading').textContent.includes('1000 ms') && el('#stripB svg g path'), 'linked calipers');
@@ -421,6 +438,7 @@ function checkApp(presets) {
   change('#param-start',1);
   el('#previewSettings').click();
   check(el('#settingsPaper svg') && !el('#applySettings').disabled,'electrode fault preview');
+  checkPaper(el('#settingsPaper svg'),'artefacts');
   change('#param-highPass',2);
   change('#param-lowPass',1);
   el('#previewSettings').click();

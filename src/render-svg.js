@@ -6,7 +6,7 @@ import { filterCaption } from './phys-recording.js';
 export const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
 
 export const GRID_THEMES = {
-  red:     { bg: '#fffafa', minor: '#f7c9c9', major: '#e88a8a', trace: '#111111', text: '#5a1d1d', cal: '#111111' },
+  red:     { bg: '#ffffff', minor: '#f7c9c9', major: '#e88a8a', trace: '#111111', text: '#5a1d1d', cal: '#111111' },
   pink:    { bg: '#fff5f7', minor: '#f9c6d3', major: '#ef7f9c', trace: '#111111', text: '#5a1d2d', cal: '#111111' },
   green:   { bg: '#fbfffb', minor: '#cfe9cf', major: '#79bf7d', trace: '#111111', text: '#1d4a1f', cal: '#111111' },
   blue:    { bg: '#fafcff', minor: '#cddff3', major: '#7ea6d8', trace: '#0b1020', text: '#1b2f52', cal: '#0b1020' },
