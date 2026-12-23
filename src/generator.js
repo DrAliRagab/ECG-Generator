@@ -16,9 +16,26 @@ export function generateECG(spec = {}) {
   const fs = spec.fs ?? 1000;
   const duration = spec.duration ?? 10;
   const seed = spec.seed ?? Math.floor(Math.random() * 1e9);
-  const rng = makeRng(seed);
-
-  const sim = simulate({ ...spec, duration }, rng);
+  let rng = makeRng(seed);
+  const input = { ...spec, duration };
+  let sim = simulate(input, rng);
+  // Preserve seeded recordings which already demonstrate the requested origins.
+  // Replay only when a visible segment fell short; carry the replay RNG forward
+  // into morphology and noise so the entire signal remains deterministic.
+  const missing = new Set();
+  for (const seg of sim.segments) {
+    if (seg.start >= duration || seg.end <= 0) continue;
+    for (const [index, rule] of seg.rhythm.ectopy.entries()) {
+      if (rule.type !== 'PVC' || rule.ensure === false || rule.probability === 0 ||
+          !Array.isArray(rule.focus) || new Set(rule.focus).size < 2) continue;
+      const events = sim.ventricular.filter((v) => v.seg === seg.index && v.ectopyIndex === index && v.t >= 0 && v.t < duration);
+      if (new Set(events.map((v) => v.focus)).size < 2) missing.add(seg.index);
+    }
+  }
+  if (missing.size) {
+    rng = makeRng(seed);
+    sim = simulate(input, rng, missing);
+  }
   const segHeart = (i) => sim.segments[i].heart;
   const segRhythm = (i) => sim.segments[i].rhythm;
 

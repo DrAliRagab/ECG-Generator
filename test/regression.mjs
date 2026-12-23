@@ -31,6 +31,18 @@ const visiblePVCs = (ecg) => ecg.sim.ventricular.filter((v) =>
   v.kind === 'ventricular' && v.ectopic && v.t >= 0 && v.t < ecg.duration);
 const findings = (ecg) => describeTracing(ecg).flatMap((s) => s.groups.flatMap((g) => g.items)).join(' ');
 
+test('preserve v1.1.0 timing for junctional beats and already multifocal recordings', () => {
+  for (const [preset, seed, expected] of [
+    ['pjcs', 18, [3114]],
+    ['hypomagnesaemia', 7, [3764, 7114]],
+    ['pvc-multifocal', 7, [2866, 4512, 7028]],
+  ]) {
+    const { ecg } = createECG({ preset, seed });
+    const events = ecg.sim.ventricular.filter((v) => v.t >= 0 && v.t < ecg.duration && v.ectopic);
+    assert.deepEqual(events.map((v) => Math.round(v.t * 1000)), expected, preset);
+  }
+});
+
 test('the documented quiz produces ten blind SVG questions and separate keys', async () => {
   const docs = readFileSync(new URL('../docs/CLINICAL-EXAMPLES.md', import.meta.url), 'utf8');
   const example = docs.split('## Building a quiz with answer keys')[1].split('```js')[1].split('```')[0];

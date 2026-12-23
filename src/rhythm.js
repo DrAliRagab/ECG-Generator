@@ -89,7 +89,7 @@ export function resolveRhythm(r) {
  * spec: { duration, rhythm, heart, segments: [{ duration, rhythm, heart }] }
  * returns { atrial, ventricular, spikes, segments, tStart, tEnd }
  */
-export function simulate(spec, rng) {
+export function simulate(spec, rng, requireMultiple = new Set()) {
   const duration = spec.duration ?? 10;
   const warm = 3.0;
   const tStart = -warm, tEnd = duration + 1.0;
@@ -403,6 +403,9 @@ export function simulate(spec, rng) {
       // tracing (or leave no room for the next normal beat) is not started
       if ((rule.pattern === 'run' || rule.pattern === 'nsvt') && t + coupling <= duration &&
         t + coupling + (rule.runLength ?? 5) * 60 / (rule.runRate ?? 160) + 1.6 * basicCycle(seg) > duration) continue;
+      // A junctional beat can itself schedule the next ectopic impulse during
+      // ventDepol. Mark its scheduled event before that callback as usual.
+      if (rule.type === 'PJC' && t + coupling >= 0 && t + coupling <= duration) st.shown.add(rule);
       const n = rule.pattern === 'couplet' ? 2 : rule.pattern === 'run' || rule.pattern === 'nsvt' ? (rule.runLength ?? 5) : 1;
       const runRR = 60 / (rule.runRate ?? 160);
       const foci = Array.isArray(rule.focus) ? rule.focus : [rule.focus || 'RVOT'];
@@ -646,7 +649,8 @@ export function simulate(spec, rng) {
           const seen = st.fociSeen.get(p.rule) || new Set();
           seen.add(p.focus);
           st.fociSeen.set(p.rule, seen);
-          const multi = p.rule.type === 'PVC' && Array.isArray(p.rule.focus) && new Set(p.rule.focus).size > 1;
+          const multi = requireMultiple.has(seg.index) && p.rule.type === 'PVC' &&
+            Array.isArray(p.rule.focus) && new Set(p.rule.focus).size > 1;
           if (!multi || seen.size >= 2) st.shown.add(p.rule);
         }
         // an impulse that reaches refractory ventricles did not conduct: keep it out of the PR statistics
