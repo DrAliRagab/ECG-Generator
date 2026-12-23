@@ -134,7 +134,7 @@ The engine builds on these published methods and standards:
 - Sayadi O, Shamsollahi MB, Clifford GD. Synthetic ECG generation and Bayesian filtering using a Gaussian wave-based dynamical model. *Physiol Meas* 2010;31(10):1309–1329. [doi:10.1088/0967-3334/31/10/002](https://doi.org/10.1088/0967-3334/31/10/002).
 
 **Vectorcardiogram to 12 leads**
-- Dower GE, Machado HB, Osborne JA. On deriving the electrocardiogram from vectoradiographic leads. *Clin Cardiol* 1980;3(2):87–95. [PubMed 6993081](https://pubmed.ncbi.nlm.nih.gov/6993081/). The Dower transform in `src/leads.js`.
+- Dower GE, Machado HB, Osborne JA. On deriving the electrocardiogram from vectoradiographic leads. *Clin Cardiol* 1980;3(2):87–95. [PubMed 6993081](https://pubmed.ncbi.nlm.nih.gov/6993081/). The Dower transform in `src/engine/leads.js`.
 - Edenbrandt L, Pahlm O. Vectorcardiogram synthesized from a 12-lead ECG: superiority of the inverse Dower matrix. *J Electrocardiol* 1988;21(4):361–367. [doi:10.1016/0022-0736(88)90113-6](https://doi.org/10.1016/0022-0736(88)90113-6).
 - Vondrak J, Penhakert M. Statistical evaluation of transformation methods accuracy on derived pathological vectorcardiographic leads. *IEEE J Transl Eng Health Med* 2022;10:1900208. [doi:10.1109/JTEHM.2022.3167009](https://doi.org/10.1109/JTEHM.2022.3167009). Its published inverse-Dower table is reproduced by the tests.
 
@@ -155,16 +155,21 @@ The engine builds on these published methods and standards:
 ```
 src/            the library (ES modules, no dependencies)
   index.js        public API            index.d.ts   TypeScript types
-  morphology.js   heart model → vector components (P, QRS, ST, T, U; pathology)
-  rhythm.js       1 ms conduction-system simulator → beat events
-  leads.js        Dower projection, derived limb leads, dextrocardia, electrode reversal
-  generator.js    pipeline + measurements      validate.js   spec validation (checkSpec)
-  render-svg.js   paper, layouts, calibration  render-pdf.js PDF writer, review sheet
+  engine/         rhythm, morphology, synthesis, lead projection and recording effects
+  measurements/   intervals, axes, landmarks, lead amplitudes and findings
+  validation/     input checks, display defaults and setting conflicts
+  render/         SVG, PDF, monitor and annotations
+  education/      quiz, scoring, scenarios, explanations and comparisons
+  export/         report data, HTML, recording JSON and monitor CSV
+  runtime/        editor recording cache and worker coordination
+  ui/             history, library and settings
   presets.js      169 presets                  litfl.js      summaries + further-reading links
 web/            interactive app        cli.mjs   command line      dist/   standalone HTML
 docs/           developer API, clinical examples
 scripts/        build, demo site, PDF library export      test/   verification suite
 ```
+
+The editor reuses the current samples when the paper changes. It runs simulations in a Web Worker when available and falls back to local synchronous generation if the browser blocks workers. The [developer API](docs/API.md) covers landmarks, display options and preset versions.
 
 ## Contributing
 

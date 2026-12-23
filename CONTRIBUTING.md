@@ -4,9 +4,10 @@ Thank you for helping. ECG Generator is a teaching tool, so the bar is that ever
 
 ## Ground rules
 
-- **Fix the engine, not the preset.** If a pattern looks wrong, change the model (`src/morphology.js`, `src/rhythm.js`, …) so every preset and every custom spec benefits. Do not hand-tune one preset to hide a modelling gap.
+- **Fix the engine.** If a pattern looks wrong, change the model in `src/engine/` so every preset and every custom spec benefits. Do not hand-tune one preset to hide a modelling gap.
+- **Preserve preset IDs.** When a preset's spec, display defaults or teaching content changes, increment its entry in `presetRevisions` in `src/presets.js`. Unlisted IDs start at version 1. Never reuse a retired ID.
 - **Look at the result.** After a change, render the presets it touches (`npm run gallery`, or the web UI) and inspect them by eye, not only with the tests.
-- **No silent fallbacks.** Unknown option names or values must throw with the list of valid choices (`src/validate.js`).
+- **Validate inputs.** Check new fields in `src/validation/` and update `src/index.d.ts`. Use actionable errors and list the choices for enumerated options.
 - **Your own words only.** Summaries, feature lists, comments and docs must be written by you. Do not copy, condense or closely paraphrase LITFL, textbooks, guidelines or other websites: link to them. Images and data need an MIT-compatible licence.
 - **No dependencies** unless there is a strong reason. The library, CLI and standalone HTML run on plain Node ≥ 18 and modern browsers.
 
@@ -16,13 +17,16 @@ Thank you for helping. ECG Generator is a teaching tool, so the bar is that ever
 npm test          # 1,200+ checks: lead identities, physiology, morphology, regression
 npm run build     # rebuild dist/ecg-generator.html (commit it with your change)
 npm run test:browser  # exercise the rebuilt file in Chrome (override executable with CHROME_BIN)
-npm run test:coverage # Node 22.8+; runs all Node suites with src/*.js coverage thresholds
-npm run test:training # Node 22.8+; enforces 100% lines, branches and functions for src/training-*.js
-npm run test:physiology # Node 22.8+; same 100% thresholds for src/phys-*.js
-npm run test:ui        # Node 22.8+; same 100% thresholds for src/ui-*.js
+npm run test:coverage # Node 22.8+; all Node suites and recursive src/ coverage
+npm run test:training # Node 22.8+; 100% lines, branches and functions for teaching logic
+npm run test:physiology # same thresholds for src/**/phys-*.js
+npm run test:ui        # same thresholds for UI logic and consistency checks
+npm run test:architecture # same thresholds for runtime, display, parameters, landmarks and JSON
 npm run test:types    # strict public API checks; npm fetches the pinned TypeScript compiler
 npm start         # web UI at http://localhost:5173
 ```
+
+Add new modules to the offline build order in `scripts/build.mjs`. The simulation worker uses the modules through `web/worker.js` in that order. `test/architecture.mjs` checks bundle membership, import paths and dependencies. `test/worker.mjs` uses a temporary loopback server for the development modules and receives the test result from the standalone file. It runs as part of `npm run test:browser`.
 
 Useful debugging tools:
 

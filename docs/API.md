@@ -30,6 +30,8 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 |---|---|---|
 | `createECG(options)` | `{ svg, ecg, spec, preset }` | One call: start from a preset, merge a spec over it, generate and render |
 | `generateECG(spec, options?)` | `ECG` | Run the model: signals, events and measurements. `{ includeVector: true }` also retains `vector.xyz` and `vector.projection`. |
+| `leadLandmarks(ecg, lead)` | `LeadLandmark[]` | Observe Q, QS, R, S and ST60 in a recorded lead, including inverted leads such as `-aVR`. |
+| `resolveDisplay(options?, presetDisplay?)` | resolved render options | Apply explicit settings over preset defaults, validate values and fill missing paper settings. |
 | `renderSVG(ecg, opts)` | `string` | Draw an ECG on paper as SVG (millimetre units) |
 | `renderPDF(ecg, opts)` | `Uint8Array` | A4 landscape report; `trueScale: true` prints the ECG on separate sheets and `reviewSheet: true` adds a fillable clinical review sheet |
 | `renderPDFCollection(items, meta)` | `Uint8Array` | Many ECGs in one PDF with bookmarks |
@@ -80,6 +82,21 @@ const svg = renderSVG(ecg, { layout: 'strip', stripLeads: ['II'], rowDuration: 1
 | `measurements` | `ventricularRate`, `atrialRate`, `pr`, `qrs`, `qt`, `qtc` (ms), `pAxis`, `qrsAxis`, `tAxis` (degrees), `beatCounts` |
 | `sim` | Every atrial and ventricular event, pacing spikes and segments: use it to build answer keys |
 | `beats` | The beats as drawn |
+| `landmarks` | Model timing points in chronological order, limited to the recorded interval |
+
+### Waveform landmarks
+
+```js
+import { createECG, leadLandmarks } from 'ecg-generator';
+
+const { ecg } = createECG({ preset: 'normal', presetVersion: 1, seed: 7 });
+const starts = ecg.landmarks.filter(p => p.kind === 'QRS-onset');
+const peaks = leadLandmarks(ecg, 'II').filter(p => p.kind === 'R');
+```
+
+Model landmarks identify P onset and end, QRS onset, J, T centre and end, U and delta centres, and atrial or ventricular pacing spikes. `t` is the model time in seconds; `sample` is the nearest available zero-based sample. `seg` identifies the originating segment. `source` and `eventIndex` point into `ecg.beats`, `ecg.sim.atrial` or `ecg.sim.spikes`. A partial beat at the edge can have only one visible boundary. A component centre can fall under another wave. A pacing spike can occur without capture.
+
+Lead observations report `beatIndex`, `seg`, `lead`, `sample`, sample time `t`, voltage `mv` and change from baseline `delta` in mV. The model defines the QRS window. The largest positive deflection and negative deflections before and after it must exceed 0.04 mV relative to the sample 20 ms before QRS (or sample zero). A negative complex without an R is labelled QS. ST60 samples J + 60 ms when the baseline and sample fit. Noise, filters and overlapping waves can change the observations. These are teaching aids for synthetic recordings.
 
 The measurements describe what is drawn. QTc uses the spec's own formula and the R-R before the measured beat. `pr` is `null` when P waves do not drive the ventricles (complete block, VT, absent P waves). `atrialRate` is `null` when there is no organised atrial activity. Ventricular fibrillation reports `ventricularRate: null` (asystole reports 0).
 
@@ -168,6 +185,8 @@ The model is a single moving dipole with lead-local corrections. It reproduces t
 
 ## Render options
 
+`resolveDisplay({ gain: 5 }, getPreset('epsilon-wave').display)` preserves that preset's speed and strip leads. Missing `stripLeads` inherit `rhythmLeads`. Use `-` to invert a lead. The editor retains one recording and repaints changes such as gain, paper and speed. Library calls to `generateECG` remain synchronous and independent.
+
 | Option | Values | Default |
 |---|---|---|
 | `layout` | `3x4`, `cabrera`, `6x2`, `12x1`, `strip` | `3x4` |
@@ -185,6 +204,8 @@ The model is a single moving dipole with lead-local corrections. It reproduces t
 SVG coordinates are millimetres, so printing at 100 % gives a true 25 mm/s, 10 mm/mV tracing.
 
 Unknown layouts, named themes and paper styles throw. Use finite, positive dimensions and speeds up to 1000, with at least 0.1 s per strip row. A strip needs at least one lead. Set `rhythmLeads: []` to omit the optional rhythm rows in a 12-lead layout.
+
+Unknown display keys throw. Each lead list allows up to 24 entries and strips allow up to 10,000 rows. `margin` can be zero. A custom `theme` overrides the red palette for the chosen paper style with `#RGB` or `#RRGGBB` values for `bg`, `minor`, `major`, `trace`, `text`, `cal` and `link`. Source links in `notes` must use HTTP or HTTPS.
 
 `renderSVG(ecg, { onCell })` calls `onCell` with the geometry of each rendered lead window, including repeated rhythm rows. `lead` includes any inversion prefix. `x`, `right`, `top`, `bottom` and `base` are SVG coordinates in mm; `t0` and `t1` are recording times in seconds. Map a time `t` and displayed voltage `v` in mV to `(x + (t - t0) * speed, base - v * gain)`. The callback receives a copy and leaves ordinary SVG output unchanged.
 
@@ -228,7 +249,9 @@ getPreset('af').spec;                // the spec behind a preset
 Object.keys(presetCategories());     // ['Sinus', 'Atrial', …]
 ```
 
-Each preset has `id`, `name`, `category`, `spec`, `display` (render defaults), and usually `summary` (written for this project) and `source` (a link to the matching LITFL ECG Library page for real examples). `node cli.mjs --list` prints them all. See [CLINICAL-EXAMPLES.md](CLINICAL-EXAMPLES.md) for worked teaching examples.
+Each preset has a stable `id`, integer `version`, `name`, `category`, `spec`, `display` (render defaults), and usually `summary` (written for this project) and `source` (a link to the matching LITFL ECG Library page for real examples). `node cli.mjs --list` prints them all. See [CLINICAL-EXAMPLES.md](CLINICAL-EXAMPLES.md) for worked teaching examples.
+
+Pass `presetVersion` to `createECG` to require the installed revision. A mismatch throws. Keep the complete spec, seed and generator version for exact replay. The editor treats unversioned saves as revision 1 and restores unavailable revisions from their saved spec as custom cases. The catalogue contains only the current revision.
 
 ## Command line
 
