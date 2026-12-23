@@ -119,6 +119,23 @@ export function generateECG(spec = {}) {
   return { leads, fs, duration, seed, sim, beats, measurements, spec };
 }
 
+// Reuse the machine measurement rules on the actual events from each time
+// window. Rebase times and segment references, retaining the preceding RR.
+export function segmentMeasurements(ecg) {
+  const projection = buildProjection({
+    dextrocardia: ecg.sim.segments[0].heart.conditions.dextrocardia,
+    highV1V2: ecg.spec.leadReversal === 'V1V2-high',
+  });
+  return ecg.sim.segments.map(segment => {
+    const start = Math.max(0, segment.start), end = Math.min(ecg.duration, segment.end);
+    const windowed = events => events.filter(e => e.t >= start && e.t < end)
+      .map(e => ({ ...e, t: e.t - start, seg: 0 }));
+    const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
+      atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal);
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // "Machine" measurements derived from the model (exact, not detected).
 

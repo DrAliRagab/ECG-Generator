@@ -5,6 +5,7 @@ import { caseMetadata } from '../src/presets.js';
 import { measureTool } from './tools.js';
 import { quizTool } from './quiz.js';
 import { monitorTool } from './monitor.js';
+import { timelineTool } from './timeline.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -617,9 +618,27 @@ function setupTraining() {
     $('#toolTitle').textContent = name;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
-    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data });
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data, applyScenario });
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool };
+  function applyScenario(spec) {
+    close();
+    const selector = $('#preset');
+    if (!selector.querySelector('option[value=""]')) {
+      const custom = new Option('Custom timeline', '');
+      custom.disabled = true;
+      selector.prepend(custom);
+    }
+    selector.value = '';
+    state.presetRef = null;
+    state.spec = clone(spec);
+    ui('layout').value = 'strip';
+    ui('leads').value = 'II,V3';
+    ui('rowDuration').value = '10';
+    ui('title').value = 'Custom ECG';
+    specToUi();
+    generate();
+  }
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

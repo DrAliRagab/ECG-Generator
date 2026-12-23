@@ -4,8 +4,40 @@ import { generateECG, renderSVG, getPreset } from '../src/index.js';
 import { calipers, marchingTicks, paperCell } from '../src/training-measure.js';
 import { quizDeck, quizQuestion, quizTopics, quizMark, quizReview, quizSeconds } from '../src/training-quiz.js';
 import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monitor.js';
+import { timelineSpec, scenarios, editTimeline } from '../src/training-timeline.js';
+import { segmentMeasurements } from '../src/generator.js';
 
 const sampleCase = id => generateECG({ ...getPreset(id).spec, seed: 7 });
+test('timeline operations, duration validation and independent duplicate edits', () => {
+  const rows = [{id:'af',duration:3},{id:'normal',duration:5}];
+  assert.deepEqual(editTimeline(rows,0,'Earlier'), rows);
+  assert.deepEqual(editTimeline(rows,0,'Later'), rows.slice().reverse());
+  assert.deepEqual(editTimeline(rows,1,'Earlier'), rows.slice().reverse());
+  const dup = editTimeline(rows,0,'Duplicate');
+  dup[0].duration = 20;
+  assert.equal(dup[1].duration,3);
+  assert.deepEqual(editTimeline(dup,0,'Delete'), rows);
+  for (const duration of [NaN,0,-1,1.25,121]) assert.throws(() => timelineSpec([{id:'normal',duration}]), /second/);
+  assert.throws(() => timelineSpec([]), /Add/);
+  assert.throws(() => timelineSpec([{ id: 'vt-to-vf' }]), /Unsupported/);
+});
+test('seven scenarios: matching duration, half-open boundaries, model measurements and exact replay', () => {
+  assert.equal(Object.keys(scenarios).length, 7);
+  for (const ids of Object.values(scenarios)) {
+    const spec = timelineSpec(ids.map(id => ({id,duration:6})),7);
+    const ecg = generateECG(spec);
+    const metrics = segmentMeasurements(ecg);
+    assert.equal(ecg.leads.II.length,ids.length * 6000);
+    assert.deepEqual(ecg.leads.II,generateECG(JSON.parse(JSON.stringify(spec))).leads.II);
+    ids.forEach((id,i) => {
+      assert.equal(monitorStatus(ecg,i * 6).segment,i);
+      assert.equal(Object.values(metrics[i].beatCounts).reduce((a,b) => a+b,0),ecg.beats.filter(v => v.t>=i*6 && v.t<(i+1)*6).length);
+      if (id === 'vf-coarse') assert.equal(metrics[i].ventricularRate,null);
+      if (id === 'normal') assert.equal(metrics[i].pr,160);
+      if (id === 'af') assert.equal(metrics[i].pr,null);
+    });
+  }
+});
 test('monitor: beat sounds once across loop boundaries, no warmup events, CSV follows samples', () => {
   const ecg = sampleCase('normal');
   const events = monitorEvents(ecg, 0, 10);

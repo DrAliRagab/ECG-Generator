@@ -81,6 +81,12 @@
   #monitorTime { margin-left:auto }
   #monitorAlarm { color:#ffbf56 }
   #traces { display:block; width:100% }
+  #timeBar { display:flex; border-radius:6px; overflow:hidden }
+  #timeBar span { background:#235864; color:white; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:38px; text-indent:6px }
+  #timeBar span:nth-child(even) { background:#684583 }
+  #training table { border-collapse:collapse; width:100%; margin:10px 0; font-variant-numeric:tabular-nums }
+  #training :is(th,td) { text-align:left; padding:7px; border-bottom:1px solid var(--line) }
+  #segmentTable { overflow:auto }
   #training :is(select,input) { width:auto; max-width:100% }
   #training input[type=number] { width:95px }
   #training output { display:block; font-weight:600; min-height:2em; font-variant-numeric:tabular-nums }
@@ -160,7 +166,7 @@
       <option value="6x2">12-lead 6×2</option><option value="12x1">12 × 1 (full length)</option>
       <option value="strip">Rhythm strip(s)</option></select></div>
     <div class="row"><label>Rhythm leads</label><input type="text" data-ui="leads" value="II" placeholder="II or II,V1,V5"></div>
-    <div class="row"><label>Duration (s)</label><input type="number" data-path="duration" data-type="number" min="2" max="120" step="1" value="10"></div>
+    <div class="row"><label>Duration (s)</label><input type="number" data-path="duration" data-type="number" min=".5" max="120" step=".5" value="10"></div>
     <div class="row"><label>Strip row (s)</label><input type="number" data-ui="rowDuration" min="2" max="60" step="0.5" value="10"></div>
     <div class="row"><label>Speed / gain</label><div class="pair">
       <select data-ui="speed"><option>25</option><option>50</option><option>12.5</option></select>

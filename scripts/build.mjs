@@ -11,6 +11,7 @@ const order = [
   'src/training-measure.js', 'web/tools.js',
   'src/training-quiz.js', 'web/quiz.js',
   'src/training-monitor.js', 'web/monitor.js',
+  'src/training-timeline.js', 'web/timeline.js',
   'web/app.js',
 ];
 

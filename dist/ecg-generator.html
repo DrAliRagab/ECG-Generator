@@ -81,6 +81,12 @@
   #monitorTime { margin-left:auto }
   #monitorAlarm { color:#ffbf56 }
   #traces { display:block; width:100% }
+  #timeBar { display:flex; border-radius:6px; overflow:hidden }
+  #timeBar span { background:#235864; color:white; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:38px; text-indent:6px }
+  #timeBar span:nth-child(even) { background:#684583 }
+  #training table { border-collapse:collapse; width:100%; margin:10px 0; font-variant-numeric:tabular-nums }
+  #training :is(th,td) { text-align:left; padding:7px; border-bottom:1px solid var(--line) }
+  #segmentTable { overflow:auto }
   #training :is(select,input) { width:auto; max-width:100% }
   #training input[type=number] { width:95px }
   #training output { display:block; font-weight:600; min-height:2em; font-variant-numeric:tabular-nums }
@@ -160,7 +166,7 @@
       <option value="6x2">12-lead 6×2</option><option value="12x1">12 × 1 (full length)</option>
       <option value="strip">Rhythm strip(s)</option></select></div>
     <div class="row"><label>Rhythm leads</label><input type="text" data-ui="leads" value="II" placeholder="II or II,V1,V5"></div>
-    <div class="row"><label>Duration (s)</label><input type="number" data-path="duration" data-type="number" min="2" max="120" step="1" value="10"></div>
+    <div class="row"><label>Duration (s)</label><input type="number" data-path="duration" data-type="number" min=".5" max="120" step=".5" value="10"></div>
     <div class="row"><label>Strip row (s)</label><input type="number" data-ui="rowDuration" min="2" max="60" step="0.5" value="10"></div>
     <div class="row"><label>Speed / gain</label><div class="pair">
       <select data-ui="speed"><option>25</option><option>50</option><option>12.5</option></select>
@@ -2809,6 +2815,23 @@ function generateECG(spec = {}) {
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal);
   return { leads, fs, duration, seed, sim, beats, measurements, spec };
+}
+
+// Reuse the machine measurement rules on the actual events from each time
+// window. Rebase times and segment references, retaining the preceding RR.
+function segmentMeasurements(ecg) {
+  const projection = buildProjection({
+    dextrocardia: ecg.sim.segments[0].heart.conditions.dextrocardia,
+    highV1V2: ecg.spec.leadReversal === 'V1V2-high',
+  });
+  return ecg.sim.segments.map(segment => {
+    const start = Math.max(0, segment.start), end = Math.min(ecg.duration, segment.end);
+    const windowed = events => events.filter(e => e.t >= start && e.t < end)
+      .map(e => ({ ...e, t: e.t - start, seg: 0 }));
+    const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
+      atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal);
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -5817,7 +5840,7 @@ function monitorCSV(ecg, leads, start, end) {
 
 
 
-function monitorTool({ root, ecg, display, data, download }) {
+function monitorTool({ root, ecg, display, data, download, open }) {
   const get = id => root.querySelector('#' + id);
   const original = data?.ecg || ecg;
   let current = original, name = data?.name || display.title;
@@ -5840,6 +5863,13 @@ function monitorTool({ root, ecg, display, data, download }) {
     <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Alarm limits: below 50 or above 120 bpm, no QRS for 3 s, or simulated VF/flutter.</p>
     <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop recording before switching cases.</p>`;
   const canvas = get('traces'), ctx = canvas.getContext('2d'), slider = get('reviewTime');
+  if (data?.rows) {
+    const back = document.createElement('button');
+    back.id = 'backTimeline';
+    back.textContent = 'Back to timeline';
+    back.onclick = () => open('Timeline', { rows: data.rows });
+    root.firstElementChild.prepend(back);
+  }
   const controls = [...root.querySelectorAll('#leadControls input')];
   const leads = () => controls.filter(c => c.checked).map(c => c.value);
   for (const c of controls) c.onchange = () => { if (!leads().length) c.checked = true; draw(); };
@@ -5954,7 +5984,137 @@ function monitorTool({ root, ecg, display, data, download }) {
   return () => { cancelAnimationFrame(frame); audio?.close(); };
 }
 
+// ---- src/training-timeline.js
+
+
+const scenarios = {
+  'Sinus → PVCs → VT → VF': ['normal','pvc-bigeminy','vt','vf-coarse'],
+  'Progressive AV block': ['normal','avb1','wenckebach','chb-narrow'],
+  'AF → sinus': ['af','normal'],
+  'Progressive hyperkalaemia': ['hyperk-mild','hyperk-moderate','hyperk-severe','hyperk-sine'],
+  'Anterior infarction evolution': ['hyperacute-t','stemi-anterior','evolving-anterior','old-anterior'],
+  'Pacemaker failure': ['paced-vvi','pacing-fail-capture','pacing-fail-sense'],
+  'Tachycardia–bradycardia': ['sinus-brady','af-rvr','sinus-brady'],
+};
+
+// Noise and projection are recording-wide. Exclude presets that would lose
+// their defining feature in a segment or require nested timelines.
+const timelinePresets = PRESETS.filter(({ spec }) => !spec.segments && !spec.leadReversal &&
+  !spec.heart?.conditions?.dextrocardia && (spec.heart || spec.rhythm) && !spec.noise?.tremor);
+
+function timelineSpec(rows, seed) {
+  if (!rows.length) throw new Error('Add a segment.');
+  const segments = rows.map(({ id, duration }, i) => {
+    const preset = getPreset(id);
+    if (!timelinePresets.includes(preset)) throw new Error(`Unsupported segment ${i + 1}`);
+    if (!Number.isFinite(duration) || duration < 0.5 || !Number.isInteger(duration * 2)) {
+      throw new Error(`Segment ${i + 1}: enter at least 0.5 s in half-second steps.`);
+    }
+    const { heart, rhythm } = preset.spec;
+    return { duration, heart, rhythm };
+  });
+  const duration = segments.reduce((sum, s) => sum + s.duration, 0);
+  if (duration > 120) throw new Error('The timeline can contain up to 120 seconds.');
+  return { duration, segments, seed };
+}
+
+function editTimeline(rows, index, action) {
+  const next = rows.slice();
+  if (action === 'Duplicate') next.splice(index, 0, { ...rows[index] });
+  else if (action === 'Delete') next.splice(index, 1);
+  else {
+    const to = index + (action === 'Earlier' ? -1 : 1);
+    if (to >= 0 && to < rows.length) [next[index], next[to]] = [next[to], next[index]];
+  }
+  return next;
+}
+
+// ---- web/timeline.js
+
+
+
+
+
+function timelineTool({ root, ecg, open, applyScenario, data }) {
+  const get = id => root.querySelector('#' + id);
+  const options = timelinePresets.map(p => `<option value="${p.id}">${toolText(p.name)}</option>`).join('');
+  let rows = data?.rows, recording;
+  root.innerHTML = `<div class="toolrow"><label>Scenario <select id="scenario">${Object.keys(scenarios).map(s => `<option>${s}</option>`).join('')}</select></label>
+    <button id="loadScenario">Load example</button><button id="addSegment">Add segment</button>
+    <button class="primary" id="previewTimeline">Generate preview</button>
+    <button id="playTimeline">Play</button><button id="applyTimeline">Load into generator</button></div>
+    <p>Set each length in seconds (120 s total maximum). Examples compress time for teaching. Segments use each preset’s rhythm and heart, with recording-wide default noise and standard lead placement.</p>
+    <output id="totalTime"></output><div id="timeBar"></div><div id="segments"></div>
+    <div id="segmentTable"></div><div class="sheet" id="timelinePaper"></div>`;
+  function invalidate() {
+    recording = null;
+    get('playTimeline').disabled = get('applyTimeline').disabled = true;
+    for (const id of ['timeBar','timelinePaper','segmentTable']) get(id).replaceChildren();
+    try {
+      const spec = timelineSpec(rows, ecg.seed);
+      get('totalTime').textContent = `${spec.duration} s · ${rows.length} segments`;
+      get('previewTimeline').disabled = false;
+      let t = 0;
+      rows.forEach(({ id, duration }, i) => {
+        const bar = document.createElement('span');
+        bar.style.flex = `${duration} 1 0`;
+        bar.textContent = `${i + 1}. ${t}s · ${getPreset(id).name}`;
+        bar.title = `${bar.textContent} (${duration} s)`;
+        get('timeBar').append(bar);
+        t += duration;
+      });
+    } catch (e) {
+      get('totalTime').textContent = e.message;
+      get('previewTimeline').disabled = true;
+    }
+  }
+  function edit() {
+    get('segments').replaceChildren();
+    rows.forEach((item, i) => {
+      const row = document.createElement('div');
+      row.className = 'toolrow';
+      row.innerHTML = `<b>${i + 1}.</b><select aria-label="Segment ${i + 1}">${options}</select>
+        <label>Seconds <input type="number" min=".5" max="120" step=".5" value="${item.duration}"></label>`;
+      const select = row.querySelector('select');
+      select.value = item.id;
+      select.onchange = () => { item.id = select.value; invalidate(); };
+      row.querySelector('input').oninput = e => { item.duration = +e.target.value; invalidate(); };
+      for (const action of ['Earlier','Later','Duplicate','Delete']) {
+        const button = document.createElement('button');
+        button.textContent = action;
+        button.disabled = (i === 0 && action === 'Earlier') || (i === rows.length - 1 && action === 'Later');
+        button.onclick = () => { rows = editTimeline(rows, i, action); edit(); };
+        row.append(button);
+      }
+      get('segments').append(row);
+    });
+    invalidate();
+  }
+  get('addSegment').onclick = () => { rows.push({ id: 'normal', duration: 10 }); edit(); };
+  get('loadScenario').onclick = () => {
+    rows = scenarios[get('scenario').value].map(id => ({ id, duration: 10 }));
+    edit();
+  };
+  get('previewTimeline').onclick = () => {
+    try {
+      recording = generateECG(timelineSpec(rows, ecg.seed));
+      const metrics = segmentMeasurements(recording);
+      const fields = ['ventricularRate','pr','qrs','qt','qtc'];
+      get('segmentTable').innerHTML = `<h3>Model measurements by segment</h3>
+        <table><thead><tr><th>Segment</th><th>bpm</th><th>PR (ms)</th><th>QRS (ms)</th><th>QT (ms)</th><th>QTc (ms)</th></tr></thead>
+        <tbody>${metrics.map((m,i) => `<tr><td>${i + 1}. ${toolText(getPreset(rows[i].id).name)}</td>${fields.map(f => `<td>${m[f] ?? '—'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      toolPaper(get('timelinePaper'), recording, { layout: 'strip', stripLeads: ['II','V3'] });
+      get('playTimeline').disabled = get('applyTimeline').disabled = false;
+    } catch (e) { invalidate(); get('totalTime').textContent = e.message; }
+  };
+  get('playTimeline').onclick = () => open('Monitor', { ecg: recording, name: 'Timeline', rows });
+  get('applyTimeline').onclick = () => applyScenario(recording.spec);
+  if (rows) edit(); else get('loadScenario').click();
+  get('previewTimeline').click();
+}
+
 // ---- web/app.js
+
 
 
 
@@ -6572,9 +6732,27 @@ function setupTraining() {
     $('#toolTitle').textContent = name;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
-    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data });
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data, applyScenario });
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool };
+  function applyScenario(spec) {
+    close();
+    const selector = $('#preset');
+    if (!selector.querySelector('option[value=""]')) {
+      const custom = new Option('Custom timeline', '');
+      custom.disabled = true;
+      selector.prepend(custom);
+    }
+    selector.value = '';
+    state.presetRef = null;
+    state.spec = clone(spec);
+    ui('layout').value = 'strip';
+    ui('leads').value = 'II,V3';
+    ui('rowDuration').value = '10';
+    ui('title').value = 'Custom ECG';
+    specToUi();
+    generate();
+  }
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

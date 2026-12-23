@@ -144,6 +144,20 @@ function checkApp(presets) {
   check(el('#defib').disabled, 'record locks sources');
   el('#closeTool').click();
   check(!el('#traces') && title() === 'Normal sinus rhythm', 'monitor teardown');
+  tool('Timeline');
+  check(el('#segmentTable tbody').rows.length === 4, 'default scenario');
+  change('#segments input', 0, 'input');
+  check(el('#playTimeline').disabled && el('#previewTimeline').disabled, 'invalid timeline');
+  change('#segments input', 4, 'input');
+  el('#segments button:nth-of-type(3)').click();
+  check(el('#totalTime').textContent.includes('38 s'), 'duplicate segment');
+  el('#previewTimeline').click();
+  el('#playTimeline').click();
+  check(el('#monitorTime').textContent.includes('/ 38 s'), 'composite playback');
+  el('#backTimeline').click();
+  el('#applyTimeline').click();
+  check(JSON.parse(el('#json').value).duration === 38 && title() === 'Custom ECG', 'apply timeline');
+  select('normal');
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));

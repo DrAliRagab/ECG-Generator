@@ -2,7 +2,7 @@ import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monito
 import { generateECG, PRESETS, getPreset, LEADS } from '../src/index.js';
 import { toolText } from './tools.js';
 
-export function monitorTool({ root, ecg, display, data, download }) {
+export function monitorTool({ root, ecg, display, data, download, open }) {
   const get = id => root.querySelector('#' + id);
   const original = data?.ecg || ecg;
   let current = original, name = data?.name || display.title;
@@ -25,6 +25,13 @@ export function monitorTool({ root, ecg, display, data, download }) {
     <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Alarm limits: below 50 or above 120 bpm, no QRS for 3 s, or simulated VF/flutter.</p>
     <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop recording before switching cases.</p>`;
   const canvas = get('traces'), ctx = canvas.getContext('2d'), slider = get('reviewTime');
+  if (data?.rows) {
+    const back = document.createElement('button');
+    back.id = 'backTimeline';
+    back.textContent = 'Back to timeline';
+    back.onclick = () => open('Timeline', { rows: data.rows });
+    root.firstElementChild.prepend(back);
+  }
   const controls = [...root.querySelectorAll('#leadControls input')];
   const leads = () => controls.filter(c => c.checked).map(c => c.value);
   for (const c of controls) c.onchange = () => { if (!leads().length) c.checked = true; draw(); };
