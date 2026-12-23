@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { PRESETS } from '../src/index.js';
 
-function checkApp() {
+function checkApp(presets) {
   const el = (s) => document.querySelector(s);
   const check = (value, message) => { if (!value) throw new Error(message); };
   const exportsEnabled = (enabled) => {
@@ -43,6 +44,25 @@ function checkApp() {
   leads.value = 'II';
   el('#btnGen').click();
   exportsEnabled(true);
+  const select = (id) => {
+    el('#preset').value = id;
+    el('#preset').dispatchEvent(new Event('change'));
+    exportsEnabled(true);
+  };
+  for (const { id, name, display } of presets) {
+    select(id);
+    check(title() === name, id + ' title');
+    const expected = { speed: 25, gain: 10, layout: '3x4', rowDuration: 10, ...display };
+    for (const field of ['speed', 'gain', 'layout', 'rowDuration']) {
+      check(el(`[data-ui=${field}]`).value === String(expected[field]), id + ' ' + field);
+    }
+    check(leads.value === (display.stripLeads || display.rhythmLeads || ['II']).join(','), id + ' leads');
+  }
+  select('epsilon-wave');
+  const paper = el('#ecg').textContent;
+  check(['V1', 'V2', 'V3', '50 mm/s'].every((s) => paper.includes(s)), 'epsilon wave paper');
+  select('normal');
+  check(leads.value === 'II' && el('#ecg').textContent.includes('25 mm/s'), 'reset after epsilon wave');
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));
@@ -50,7 +70,7 @@ try {
   const html = readFileSync(new URL('../dist/ecg-generator.html', import.meta.url), 'utf8');
   const file = join(tmp, 'check.html');
   writeFileSync(file, html.replace(/<\/body>(?=\s*<\/html>\s*$)/, () => `<script>
-    try { (${checkApp})(); document.body.textContent = 'ECG_BROWSER_PASS'; }
+    try { (${checkApp})(${JSON.stringify(PRESETS.map(({ id, name, display }) => ({ id, name, display })))}); document.body.textContent = 'ECG_BROWSER_PASS'; }
     catch (e) { document.body.textContent = e.stack; }
   </script></body>`));
   const chrome = process.env.CHROME_BIN || (process.platform === 'win32' ? 'chrome.exe' : 'google-chrome');

@@ -142,7 +142,7 @@
       <option value="strip">Rhythm strip(s)</option></select></div>
     <div class="row"><label>Rhythm leads</label><input type="text" data-ui="leads" value="II" placeholder="II or II,V1,V5"></div>
     <div class="row"><label>Duration (s)</label><input type="number" data-path="duration" data-type="number" min="2" max="120" step="1" value="10"></div>
-    <div class="row"><label>Strip row (s)</label><input type="number" data-ui="rowDuration" min="2" max="60" step="1" value="10"></div>
+    <div class="row"><label>Strip row (s)</label><input type="number" data-ui="rowDuration" min="2" max="60" step="0.5" value="10"></div>
     <div class="row"><label>Speed / gain</label><div class="pair">
       <select data-ui="speed"><option>25</option><option>50</option><option>12.5</option></select>
       <select data-ui="gain"><option>10</option><option>5</option><option>20</option></select></div></div>
@@ -5759,26 +5759,26 @@ function surprise() {
     (s) => setPath(s, 'heart.infarcts', [{ territory: pick(Object.keys(TERRITORIES)), stage: pick(['acute', 'old', 'evolving']) }]),
   ];
   if (!spec.segments && r() < 0.7) pick(extras)(spec);
-  state.spec = spec;
-  state.jsonDirty = false;
-  state.presetRef = base;
   $('#preset').value = base.id;
-  ui('title').value = '';
-  specToUi();
-  generate();
+  applyPreset(base, spec);
 }
 
 // ------------------------------------------------------------------ wire up
 function loadPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
-  const seed = state.spec.seed ?? 7;
-  state.spec = clone(p.spec);
-  state.spec.seed = seed;
+  applyPreset(p, { ...clone(p.spec), seed: state.spec.seed ?? 7 });
+}
+
+function applyPreset(p, spec) {
+  state.spec = spec;
   state.jsonDirty = false;
   state.presetRef = p;
-  ui('gain').value = String(p.display.gain || 10);
-  ui('layout').value = p.display.layout || (ui('layout').value === 'strip' ? '3x4' : ui('layout').value);
-  if (p.display.rowDuration) ui('rowDuration').value = p.display.rowDuration;
+  const { layout = '3x4', gain = 10, speed = 25, rowDuration = 10, rhythmLeads = ['II'], stripLeads = rhythmLeads } = p.display;
+  ui('layout').value = layout;
+  ui('gain').value = gain;
+  ui('speed').value = speed;
+  ui('rowDuration').value = rowDuration;
+  ui('leads').value = (layout === 'strip' ? stripLeads : rhythmLeads).join(',');
   $('#presetNote').textContent = '';
   ui('title').value = '';
   specToUi();
