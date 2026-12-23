@@ -3,6 +3,7 @@ import {
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
 import { resolveDisplay } from '../src/validation/display.js';
+import { recordingCache } from '../src/runtime/recording.js';
 import { measureTool } from './tools.js';
 import { quizTool } from './quiz.js';
 import { monitorTool } from './monitor.js';
@@ -23,6 +24,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const clone = (x) => JSON.parse(JSON.stringify(x ?? {}));
 
 const state = { spec: { seed: 7, duration: 10 }, timer: null, jsonDirty: false };
+const recordings = recordingCache();
 
 // ------------------------------------------------------------------ helpers
 function getPath(obj, path) {
@@ -493,14 +495,16 @@ function invalidate(message) {
   $('#editorError').textContent = message.startsWith('Error:') ? message : '';
 }
 
-function generate() {
-  if (state.jsonDirty) return;
-  clearTimeout(state.timer);
+function generationError(err) {
+  invalidate('Error: ' + err.message);
+  $('#ecg').replaceChildren();
+}
+
+function paintRecording(ecg) {
   try {
-    const ecg = generateECG(clone(state.spec));
-    state.spec.seed ??= ecg.seed;
     state.meta = caseMetadata(state.presetRef, state.spec);
-    const svg = renderSVG(ecg, { ...displayOpts(), notes: undefined }); // the summary is shown in the About panel, not on the paper
+    const display = displayOpts();
+    const svg = renderSVG(ecg, display);
     state.lastSvg = svg;
     state.lastEcg = ecg;
     state.history.commit();
@@ -510,11 +514,23 @@ function generate() {
     $('#meta').textContent = '';
     $('#editorError').textContent = '';
     showWarnings(settingWarnings(ecg));
-    state.updateWorkspace(ecg,displayOpts());
-  } catch (err) {
-    invalidate('Error: ' + err.message);
-    $('#ecg').replaceChildren();
-  }
+    state.updateWorkspace(ecg,display);
+  } catch (err) { generationError(err); }
+}
+
+function generate() {
+  if (state.jsonDirty) return;
+  clearTimeout(state.timer);
+  try {
+    const { spec, cached } = recordings.prepare(state.spec);
+    state.spec.seed = spec.seed;
+    if (cached) paintRecording(cached);
+    else {
+      const ecg = generateECG(clone(spec));
+      recordings.store(ecg);
+      paintRecording(ecg);
+    }
+  } catch (err) { generationError(err); }
   $('#json').value = JSON.stringify(state.spec, null, 2);
 }
 

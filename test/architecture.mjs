@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { posix } from 'node:path';
 import { generateECG, checkSpec, PRESETS, resolveDisplay, renderSVG, renderPDF, renderReportHTML } from '../src/index.js';
 import { recordingJSON } from '../src/export/json.js';
+import { recordingCache } from '../src/runtime/recording.js';
 
 test('all production modules are bundled once, imports resolve and simulation stays independent of presentation', async () => {
   const root = new URL('../',import.meta.url);
@@ -33,6 +34,35 @@ test('recording export replays resolved defaults and samples', () => {
   const replay = checkSpec(JSON.parse(recordingJSON(e,e.spec)));
   assert.deepEqual(replay,{seed:12,fs:1000,duration:10});
   assert.deepEqual(generateECG(replay).leads,e.leads);
+});
+
+test('one simulation for display changes; seed, signal and eviction invalidate the cache', () => {
+  const cache = recordingCache();
+  let calls = 0;
+  function run(input) {
+    const { spec,cached } = cache.prepare(input);
+    if (cached) return cached;
+    calls++;
+    const result = generateECG(spec);
+    cache.store(result);
+    return result;
+  }
+  const input = {rhythm:{atrial:{rate:70}}};
+  const first = run(input);
+  assert.equal(input.seed,undefined);
+  input.seed = first.seed;
+  for (const options of [{gain:20},{theme:'blue'},{layout:'strip',speed:50}]) {
+    assert.equal(run(input),first);
+    assert.notEqual(renderSVG(first,options),renderSVG(first));
+  }
+  assert.throws(()=>run({...input,fs:NaN}),/fs/);
+  assert.equal(run(input),first);
+  assert.equal(calls,1);
+  input.rhythm.atrial.rate++;
+  assert.notDeepEqual(run(input).leads.II,first.leads.II);
+  assert.notEqual(run({...input,seed:first.seed+1}).seed,first.seed);
+  assert.notEqual(run(first.spec),first);
+  assert.equal(calls,4);
 });
 
 test('resolve paper defaults and overrides without modifying the catalogue', () => {
