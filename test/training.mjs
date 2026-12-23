@@ -6,8 +6,43 @@ import { quizDeck, quizQuestion, quizTopics, quizMark, quizReview, quizSeconds }
 import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monitor.js';
 import { timelineSpec, scenarios, editTimeline } from '../src/training-timeline.js';
 import { segmentMeasurements } from '../src/generator.js';
+import { teachingMarks, placeMarks } from '../src/training-explain.js';
 
 const sampleCase = id => generateECG({ ...getPreset(id).spec, seed: 7 });
+test('Wenckebach PR progression, blocked impulses and wrap boundaries', () => {
+  const e = sampleCase('wenckebach');
+  const marks = teachingMarks(e,'II');
+  const bars = marks.filter(m => m.end > m.t);
+  assert.deepEqual(bars.slice(0,4).map(m => m.label), ['180 ms','290 ms','345 ms','180 ms']);
+  assert.ok(marks.some(m => m.label === 'P×' && m.t > bars[2].end && m.t < bars[3].t));
+  const cell = { x: 10, right: 15, t0: 0, t1: 0.2, gain: 10, speed: 25, base: 20 };
+  const clipped = placeMarks([cell], [...marks, {t:0.2}]);
+  assert.equal(clipped.length,2);
+  assert.equal(clipped[1].endX,15);
+  assert.ok(clipped.every(m => m.x >= 10 && m.x < 15));
+});
+test('explanations come from visible lead samples, components, conduction and pacing', () => {
+  for (const id of ['af','vf-coarse','asystole','hyperk-severe','flutter-2to1']) {
+    assert.ok(!teachingMarks(sampleCase(id),'II').some(m => m.group === 'P / PR'));
+  }
+  for (const [preset,expected] of [
+    ['normal',['P','R','S','T','U','J','ST']], ['old-inferior',['Q']], ['wpw',['Delta']], ['pvc-bigeminy',['PVC','Pause']],
+    ['paced-ddd',['A spike','V spike']], ['vt-slow-capture',['Capture','Fusion']],
+    ['stemi-inferior',['ST ↑']], ['hypok',['ST ↓']],
+  ]) {
+    const marks = teachingMarks(sampleCase(preset),'II');
+    for (const label of expected) assert.ok(marks.some(m => m.label === label), `${preset}: ${label}`);
+  }
+  for (const [id,why] of [['chb-narrow','AV dissociation'],['old-inferior','pathological Q'],['pacing-fail-capture','No paced activation']]) {
+    assert.ok(teachingMarks(sampleCase(id),'II').some(m => m.why.includes(why)), id);
+  }
+  const e = sampleCase('normal');
+  assert.ok(!teachingMarks(e,'II').some(m => ['Q','ST ↑','ST ↓'].includes(m.label)));
+  for (const lead of ['aVR','-aVR']) {
+    const j = teachingMarks(e,lead).find(m => m.label === 'J');
+    assert.equal(j.mv,e.leads.aVR[Math.round(e.fs*j.t)] * (lead[0] === '-' ? -1 : 1));
+  }
+});
 test('timeline operations, duration validation and independent duplicate edits', () => {
   const rows = [{id:'af',duration:3},{id:'normal',duration:5}];
   assert.deepEqual(editTimeline(rows,0,'Earlier'), rows);

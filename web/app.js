@@ -6,6 +6,7 @@ import { measureTool } from './tools.js';
 import { quizTool } from './quiz.js';
 import { monitorTool } from './monitor.js';
 import { timelineTool } from './timeline.js';
+import { explainTool } from './explain.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -638,7 +639,7 @@ function setupTraining() {
     specToUi();
     generate();
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool };
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

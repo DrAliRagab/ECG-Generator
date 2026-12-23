@@ -157,6 +157,15 @@ function checkApp(presets) {
   el('#backTimeline').click();
   el('#applyTimeline').click();
   check(JSON.parse(el('#json').value).duration === 38 && title() === 'Custom ECG', 'apply timeline');
+  select('wenckebach');
+  tool('Show me why');
+  check(el('#explainSheet').textContent.includes('P×') && el('#mechanism').textContent.includes('progressively'), 'grouped beating');
+  el('#nextMark').click();
+  check(el('#markText').textContent.includes('PR:'), 'guided PR');
+  change('#explainLead','-aVR');
+  el('#layers input').click();
+  check(!el('#explainSheet').textContent.includes('P×'), 'toggle overlays');
+  el('#closeTool').click();
   select('normal');
 }
 

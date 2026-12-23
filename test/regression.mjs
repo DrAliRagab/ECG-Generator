@@ -252,11 +252,17 @@ test('a standalone HTML report retains the chosen PDF and its review sheet exact
   assert.deepEqual(Buffer.from(encoded, 'base64'), Buffer.from(pdfBytes));
 });
 
+import { teachingMarks } from '../src/training-explain.js';
+
 test('all presets: render every layout, both reports and replay JSON without losing measurements', () => {
   const nulls = { qrs: 0, qt: 0, qtc: 0 };
   for (const p of PRESETS) {
     const { ecg, svg } = createECG({ preset: p.id, seed: 7 });
     assert.ok(!svg.includes('<title>Custom ECG</title>'), p.id);
+    for (const lead of ['II','V1','-aVR']) {
+      const marks = teachingMarks(ecg, lead);
+      assert.ok(marks.every(m => Number.isFinite(m.mv) && m.t >= 0 && m.t < ecg.duration), `${p.id}: ${lead} overlays`);
+    }
     for (const key in nulls) {
       const value = ecg.measurements[key];
       if (value === null) nulls[key]++;
