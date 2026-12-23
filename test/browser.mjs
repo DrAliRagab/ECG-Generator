@@ -104,6 +104,22 @@ function checkApp(presets) {
   const fields = [...document.querySelectorAll('#panel :is(input,select,textarea)')];
   check(fields.length>=80 && fields.every(named) && el('#infarcts select'),'all settings named');
   check([...document.querySelectorAll('.settingHelp')].every(h=>h.textContent.length>30),'section guidance');
+  el('#openLibrary').click();
+  check(document.querySelectorAll('#libraryGrid path').length===12,'library previews');
+  el('#libraryNext').click();
+  check(el('#libraryStatus').textContent.includes('2 /'),'library paging');
+  change('#librarySearch','LBBB','input');
+  const favId = el('.caseChoice').dataset.id;
+  el('.star').click();
+  check(el('#library').open && el('.star').getAttribute('aria-pressed')==='true','favourite without loading');
+  change('#librarySearch','','input');
+  change('#libraryScope','Favourites');
+  el('.caseChoice').click();
+  check(el('#preset').value===favId && !el('#library').open,'load favourite');
+  el('#openLibrary').click();
+  change('#libraryScope','Recent');
+  check(el('.caseChoice').dataset.id===favId && JSON.parse(localStorage.getItem('ecg.favourites'))[0]===favId,'recent order and storage');
+  el('#closeLibrary').click();
   select('normal');
   const point = (svg, type, x, y) => {
     const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());

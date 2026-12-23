@@ -182,6 +182,27 @@
     #panel .row:has(.pair) > *, #panel .triple > :first-child { grid-column:1/-1 }
   }
   @media(prefers-reduced-motion:reduce) { *,*::before { transition:none !important } }
+  .workspaceDialog { background:var(--panel); color:var(--ink); padding:0 18px 18px; border:1px solid var(--line); border-radius:14px; width:min(1120px,96vw); max-width:none; max-height:92dvh; overscroll-behavior:contain }
+  .workspaceDialog::backdrop { background:#10161fc4 }
+  .dialogBar { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:12px; padding:12px 0; background:var(--panel); border-bottom:1px solid var(--line) }
+  .dialogBar h2 { font-size:18px; margin:0 auto 0 0 }
+  .workspaceDialog input[type=search] { padding:8px; font:inherit; background:var(--field); color:var(--ink); border:1px solid var(--fieldline); border-radius:7px; min-width:0; flex:1 1 220px }
+  #library select { width:auto; max-width:100% }
+  #libraryStatus { margin-right:auto }
+  #libraryGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,238px),1fr)); gap:12px }
+  #libraryGrid>div { position:relative }
+  .caseChoice { display:flex; flex-direction:column; width:100%; height:100%; padding:12px; text-align:left; gap:5px }
+  .caseChoice:hover { border-color:var(--accent) }
+  .caseChoice strong,.caseCategory { padding-right:32px }
+  .caseCategory { color:var(--muted); font-size:12px }
+  .caseChoice svg { margin-top:auto; width:100%; color:var(--ink); background:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px); background-size:12px 12px }
+  .star { position:absolute; right:2px; top:2px; width:44px; height:44px; padding:0; font-size:22px; background:transparent; border:0 }
+  .star[aria-pressed=true] { color:var(--accent) }
+  @media(max-width:600px) {
+    .workspaceDialog { padding:0 12px 16px; max-height:100dvh; width:100vw; border-radius:0 }
+    #library select { flex:1; min-width:0 }
+    #librarySearch { flex-basis:100% }
+  }
 </style>
 </head>
 <body>
@@ -362,6 +383,7 @@
     <button id="btnPanel" class="ibtn" aria-controls="panel" aria-expanded="true" title="Hide settings ( [ )" aria-label="Hide settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <label for="preset">Preset</label>
     <select id="preset"></select>
+    <button id="openLibrary" aria-haspopup="dialog">Library</button>
   </div>
   <div class="toolbar">
     <span class="tgroup">
@@ -390,6 +412,17 @@
   <div id="about" hidden></div>
 </section>
 </main>
+<dialog id="library" class="workspaceDialog" aria-labelledby="libraryTitle">
+  <div class="dialogBar"><h2 id="libraryTitle">Preset library</h2><button id="closeLibrary">Close</button></div>
+  <p>Lead II · four-second previews at seed 7. Choose a case to load it with your current seed.</p>
+  <div class="toolrow"><input type="search" id="librarySearch" aria-label="Search library" placeholder="Search names, keywords or abbreviations">
+    <select id="libraryScope" aria-label="Collection"><option>All presets</option><option>Favourites</option><option>Recent</option></select>
+    <select id="libraryCategory" aria-label="Category"><option value="">All categories</option></select>
+  </div>
+  <div class="toolrow"><span id="libraryStatus" role="status"></span><button id="libraryPrev">Previous</button><button id="libraryNext">Next</button></div>
+  <p id="libraryStorage" hidden>Browser storage unavailable. Changes will last for this session only.</p>
+  <div id="libraryGrid"></div>
+</dialog>
 <dialog id="training" aria-labelledby="toolTitle">
   <div class="toolrow toolhead"><h2 id="toolTitle"></h2><span>Synthetic · Education only</span><button id="closeTool">Close</button></div>
   <div id="toolBody"></div>
@@ -7274,7 +7307,126 @@ function setupSettings(panel) {
   filter();
 }
 
+// ---- src/ui-library.js
+// Only store identifiers for catalogue entries. Keep a session copy when
+// local storage is unavailable (some browsers restrict storage on file://).
+function localList(key, valid, storage) {
+  let items = [], persistent = true;
+  try {
+    const stored = JSON.parse(storage().getItem(key));
+    if (Array.isArray(stored)) items = stored.filter(valid);
+  } catch { persistent = false; }
+  return {
+    get items() { return items; },
+    get persistent() { return persistent; },
+    replace(next) {
+      items = next;
+      try { storage().setItem(key,JSON.stringify(items)); persistent = true; }
+      catch { persistent = false; }
+    },
+  };
+}
+
+function rememberPreset(ids,id) {
+  return [id,...ids.filter(other=>other!==id)].slice(0,20);
+}
+
+function libraryPage(presets, ids, category, page) {
+  const byId = new Map(presets.map(p=>[p.id,p]));
+  const ordered = ids ? ids.map(id=>byId.get(id)).filter(Boolean) : presets;
+  const filtered = ordered.filter(p=>!category || p.category===category);
+  const count = filtered.length;
+  const pages = Math.max(1,Math.ceil(count/12));
+  const index = Math.max(0,Math.min(page,pages-1));
+  return { count, pages, index, entries:filtered.slice(index*12,index*12+12) };
+}
+
+// Keep both extrema of each bucket so narrow deflections survive downsampling.
+function thumbnailPath(samples) {
+  let path = '';
+  const y = v => Math.round(32-Math.max(-30,Math.min(30,v*18)));
+  for (let x=0;x<240;x++) {
+    const start = Math.floor(x*samples.length/240), end = Math.floor((x+1)*samples.length/240);
+    let lo = start, hi = start;
+    for (let i=start+1;i<end;i++) {
+      if (samples[i]<samples[lo]) lo=i;
+      if (samples[i]>samples[hi]) hi=i;
+    }
+    path += `${x?'L':'M'}${x} ${y(samples[Math.min(lo,hi)])}`;
+    if (lo!==hi) path += `V${y(samples[Math.max(lo,hi)])}`;
+  }
+  return path;
+}
+
+// ---- web/library.js
+
+
+
+
+function setupLibrary(search, choose) {
+  const get = id=>document.getElementById(id);
+  const dialog = get('library'), grid = get('libraryGrid'), query = get('librarySearch');
+  const category = get('libraryCategory'), scope = get('libraryScope');
+  const ids = new Set(PRESETS.map(p=>p.id));
+  const list = key=>localList(`ecg.${key}`,id=>ids.has(id),()=>localStorage);
+  const favourites = list('favourites'), recent = list('recent');
+  const thumbnails = new Map();
+  for (const c of new Set(PRESETS.map(p=>p.category))) category.add(new Option(c,c));
+  let page = 0;
+  function favouriteButton(button,id) {
+    const active = favourites.items.includes(id);
+    button.setAttribute('aria-pressed',String(active));
+    button.textContent = active ? '★' : '☆';
+  }
+  function draw() {
+    const candidates = query.value.trim() ? search(query.value,PRESETS.length) : PRESETS;
+    const only = scope.value==='Recent' ? recent.items : scope.value==='Favourites' ? favourites.items : null;
+    const {entries,count,pages,index} = libraryPage(candidates,only,category.value,page);
+    page = index;
+    get('libraryPrev').disabled = !index;
+    get('libraryNext').disabled = index+1===pages;
+    get('libraryStatus').textContent = count ? `${count} presets · ${index+1} / ${pages}` : 'No matches. Try another filter or mark a favourite with the star.';
+    get('libraryStorage').hidden = favourites.persistent && recent.persistent;
+    grid.replaceChildren();
+    for (const preset of entries) {
+      const card = document.createElement('div');
+      const {id,name} = preset;
+      if (!thumbnails.has(id)) {
+        const e = generateECG({...preset.spec,fs:250,seed:7,duration:4});
+        thumbnails.set(id,thumbnailPath(e.leads.II));
+      }
+      card.innerHTML = `<button class="caseChoice" data-id="${id}"><span class="caseCategory">${toolText(preset.category)}</span>
+        <strong>${toolText(name)}</strong><svg aria-hidden="true" viewBox="0 0 240 64"><path fill="none" stroke="currentColor" stroke-width="1.2" d="${thumbnails.get(id)}"/></svg></button>
+        <button class="star" aria-label="Favourite: ${toolText(name)}"></button>`;
+      const star = card.lastElementChild;
+      favouriteButton(star,id);
+      star.onclick = () => {
+        favourites.replace(favourites.items.includes(id) ? favourites.items.filter(x=>x!==id) : [id,...favourites.items]);
+        get('libraryStorage').hidden = favourites.persistent && recent.persistent;
+        if (scope.value==='Favourites') {
+          draw();
+          (grid.querySelector('.star') || scope).focus();
+        } else favouriteButton(star,id);
+      };
+      card.firstElementChild.onclick = () => { dialog.close(); choose(id); };
+      grid.append(card);
+    }
+  }
+  function reset() { page=0; draw(); }
+  category.onchange = scope.onchange = reset;
+  query.oninput = reset;
+  get('libraryPrev').onclick = () => { page--; draw(); };
+  get('libraryNext').onclick = () => { page++; draw(); };
+  get('openLibrary').onclick = () => {
+    draw(); dialog.showModal();
+    if (!matchMedia('(pointer:coarse)').matches) query.focus();
+  };
+  get('closeLibrary').onclick = () => dialog.close();
+  return id=>recent.replace(rememberPreset(recent.items,id));
+}
+
 // ---- web/app.js
+
 
 
 
@@ -7405,7 +7557,7 @@ function scorePreset(e, terms) {
   }
   return total;
 }
-function searchPresets(q) {
+function searchPresets(q,limit=40) {
   const raw = psNorm(q).trim().split(/\s+/).filter(Boolean);
   if (!raw.length) return [];
   const terms = raw.map((w) => ({ word: w, alts: Object.hasOwn(PS_ALIASES,w) ? PS_ALIASES[w].split('|') : [] }));
@@ -7413,7 +7565,7 @@ function searchPresets(q) {
     .map((e) => ({ p: e.p, s: scorePreset(e, terms) }))
     .filter((r) => r.s > 0)
     .sort((a, b) => b.s - a.s || a.p.name.localeCompare(b.p.name))
-    .slice(0, 40)
+    .slice(0, limit)
     .map((r) => r.p);
 }
 const psEsc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -7872,10 +8024,12 @@ function surprise() {
 // ------------------------------------------------------------------ wire up
 function loadPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
+  $('#preset').value = id;
   applyPreset(p, { ...clone(p.spec), seed: state.spec.seed ?? 7 });
 }
 
 function applyPreset(p, spec) {
+  state.rememberPreset(p.id);
   state.spec = spec;
   state.jsonDirty = false;
   state.presetRef = p;
@@ -7949,6 +8103,10 @@ function init() {
   setupTraining();
   buildPresetSelect();
   setupPresetSearch();
+  state.rememberPreset = setupLibrary(searchPresets, id=>{
+    loadPreset(id);
+    if (isPhone()) setPanelCollapsed(true,false);
+  });
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();

@@ -17,6 +17,7 @@ const order = [
   'src/phys-vector.js', 'web/vector.js',
   'web/physiology.js',
   'src/ui-settings.js', 'web/settings.js',
+  'src/ui-library.js', 'web/library.js',
   'web/app.js',
 ];
 

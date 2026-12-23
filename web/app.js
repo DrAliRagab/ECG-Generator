@@ -12,6 +12,7 @@ import { vectorTool } from './vector.js';
 import { physiologyTool, artefactTool } from './physiology.js';
 import { profileInput } from '../src/phys-profile.js';
 import { setupSettings } from './settings.js';
+import { setupLibrary } from './library.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -130,7 +131,7 @@ function scorePreset(e, terms) {
   }
   return total;
 }
-function searchPresets(q) {
+function searchPresets(q,limit=40) {
   const raw = psNorm(q).trim().split(/\s+/).filter(Boolean);
   if (!raw.length) return [];
   const terms = raw.map((w) => ({ word: w, alts: Object.hasOwn(PS_ALIASES,w) ? PS_ALIASES[w].split('|') : [] }));
@@ -138,7 +139,7 @@ function searchPresets(q) {
     .map((e) => ({ p: e.p, s: scorePreset(e, terms) }))
     .filter((r) => r.s > 0)
     .sort((a, b) => b.s - a.s || a.p.name.localeCompare(b.p.name))
-    .slice(0, 40)
+    .slice(0, limit)
     .map((r) => r.p);
 }
 const psEsc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -597,10 +598,12 @@ function surprise() {
 // ------------------------------------------------------------------ wire up
 function loadPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
+  $('#preset').value = id;
   applyPreset(p, { ...clone(p.spec), seed: state.spec.seed ?? 7 });
 }
 
 function applyPreset(p, spec) {
+  state.rememberPreset(p.id);
   state.spec = spec;
   state.jsonDirty = false;
   state.presetRef = p;
@@ -674,6 +677,10 @@ function init() {
   setupTraining();
   buildPresetSelect();
   setupPresetSearch();
+  state.rememberPreset = setupLibrary(searchPresets, id=>{
+    loadPreset(id);
+    if (isPhone()) setPanelCollapsed(true,false);
+  });
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
