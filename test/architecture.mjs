@@ -5,11 +5,12 @@ import { posix } from 'node:path';
 import { generateECG, checkSpec, PRESETS, resolveDisplay, renderSVG, renderPDF, renderReportHTML } from '../src/index.js';
 import { recordingJSON } from '../src/export/json.js';
 import { recordingCache } from '../src/runtime/recording.js';
+import { simulationRunner, simulateMessage } from '../src/runtime/simulation.js';
 
 test('all production modules are bundled once, imports resolve and simulation stays independent of presentation', async () => {
   const root = new URL('../',import.meta.url);
   const read = file=>readFileSync(new URL(file,root),'utf8');
-  const bundle = [...read('scripts/build.mjs').matchAll(/'((?:src|web)\/[\w./-]+\.js)'/g)].map(m=>m[1]);
+  const bundle = [...read('scripts/build.mjs').split('];')[0].matchAll(/'((?:src|web)\/[\w./-]+\.js)'/g)].map(m=>m[1]);
   function modules(dir) {
     return readdirSync(new URL(dir,root),{withFileTypes:true}).flatMap(d=>{
       const name = dir+'/'+d.name;
@@ -34,6 +35,60 @@ test('recording export replays resolved defaults and samples', () => {
   const replay = checkSpec(JSON.parse(recordingJSON(e,e.spec)));
   assert.deepEqual(replay,{seed:12,fs:1000,duration:10});
   assert.deepEqual(generateECG(replay).leads,e.leads);
+});
+
+test('transfer all lead buffers, surface engine errors and discard superseded generations', () => {
+  const workers = [], results = [], errors = [];
+  const runner = simulationRunner(()=>{
+    const w = {jobs:[],postMessage(spec){this.jobs.push(spec);},terminate(){this.stopped=true;}};
+    workers.push(w);
+    return w;
+  },e=>results.push(e),e=>errors.push(e.message));
+  runner.run({seed:1});
+  runner.invalidate();
+  runner.run({seed:1});
+  assert.equal(workers[0].jobs.length,1);
+  runner.run({seed:2});
+  assert.ok(workers[0].stopped);
+  workers[0].onmessage({data:{}});
+  workers[0].onerror();
+  const reply = (data,transfer=[])=>{
+    const copy = structuredClone(data,{transfer});
+    if (data.ecg) {
+      assert.equal(transfer.length,12);
+      assert.equal(data.ecg.leads.I.byteLength,0);
+    }
+    workers[1].onmessage({data:copy});
+  };
+  simulateMessage(workers[1].jobs[0],reply);
+  assert.deepEqual(results,[generateECG({seed:2})]);
+  runner.run({duration:0});
+  simulateMessage({duration:0},reply);
+  assert.match(errors[0],/duration/);
+  runner.run({seed:3});
+  runner.invalidate();
+  workers[1].onmessage({data:{}});
+  runner.run({seed:4});
+  workers[1].onmessageerror();
+  assert.ok(workers[1].stopped);
+  assert.deepEqual(results.map(e=>e.seed),[2,4]);
+});
+
+test('worker creation and delivery failures fall back without reviving invalid edits', () => {
+  const results = [];
+  const runner = simulationRunner(()=>{throw Error('blocked');},e=>results.push(e.seed),assert.fail);
+  runner.run({seed:1});
+  runner.run({seed:2});
+  const worker = {postMessage(){},terminate(){}};
+  const retired = simulationRunner(()=>worker,assert.fail,assert.fail);
+  retired.run({seed:3});
+  retired.invalidate();
+  worker.onerror();
+  const idle = simulationRunner(()=>worker,()=>{},assert.fail);
+  idle.run({seed:4});
+  worker.onmessage({data:{ecg:{}}});
+  worker.onerror();
+  assert.deepEqual(results,[1,2]);
 });
 
 test('one simulation for display changes; seed, signal and eviction invalidate the cache', () => {

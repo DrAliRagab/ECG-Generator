@@ -1,9 +1,10 @@
 import {
-  generateECG, renderSVG, renderPDF, renderReportHTML, describeTracing, checkSpec, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
+  renderSVG, renderPDF, renderReportHTML, describeTracing, checkSpec, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
 import { resolveDisplay } from '../src/validation/display.js';
 import { recordingCache } from '../src/runtime/recording.js';
+import { simulationRunner } from '../src/runtime/simulation.js';
 import { measureTool } from './tools.js';
 import { quizTool } from './quiz.js';
 import { monitorTool } from './monitor.js';
@@ -25,6 +26,19 @@ const clone = (x) => JSON.parse(JSON.stringify(x ?? {}));
 
 const state = { spec: { seed: 7, duration: 10 }, timer: null, jsonDirty: false };
 const recordings = recordingCache();
+// The standalone file runs a classic inline script. Reuse its source for the
+// worker so file:// needs neither a server nor a second copy of the engine.
+const inlineApp = document.currentScript?.textContent;
+function createSimulationWorker() {
+  if (!inlineApp) return new Worker(new URL('./worker.js',document.baseURI),{type:'module'});
+  const url = URL.createObjectURL(new Blob([inlineApp],{type:'text/javascript'}));
+  try { return new Worker(url); }
+  finally { URL.revokeObjectURL(url); }
+}
+const simulation = simulationRunner(createSimulationWorker,ecg=>{
+  recordings.store(ecg);
+  paintRecording(ecg);
+},generationError);
 
 // ------------------------------------------------------------------ helpers
 function getPath(obj, path) {
@@ -483,6 +497,7 @@ function showWarnings(messages) {
 }
 
 function invalidate(message) {
+  simulation.invalidate();
   showWarnings([]);
   state.history.pending();
   clearTimeout(state.timer);
@@ -524,11 +539,13 @@ function generate() {
   try {
     const { spec, cached } = recordings.prepare(state.spec);
     state.spec.seed = spec.seed;
-    if (cached) paintRecording(cached);
+    if (cached) {
+      simulation.invalidate();
+      paintRecording(cached);
+    }
     else {
-      const ecg = generateECG(clone(spec));
-      recordings.store(ecg);
-      paintRecording(ecg);
+      invalidate('Updating ECG.');
+      simulation.run(clone(spec));
     }
   } catch (err) { generationError(err); }
   $('#json').value = JSON.stringify(state.spec, null, 2);

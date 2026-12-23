@@ -457,7 +457,7 @@ ok(peakIn('brugada1', 'V2', 95, 140) > 0.25, 'Brugada 1: J/ST elevation in V2');
 {
   const { readFileSync } = await import('node:fs');
   const build = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
-  const files = [...build.matchAll(/'((?:src|web)\/[\w./-]+\.js)'/g)].map((m) => m[1]);
+  const files = [...build.split('];')[0].matchAll(/'((?:src|web)\/[\w./-]+\.js)'/g)].map((m) => m[1]);
   const seen = new Map(), dup = [];
   for (const file of files) {
     const code = readFileSync(new URL('../' + file, import.meta.url), 'utf8');

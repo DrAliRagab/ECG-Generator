@@ -596,7 +596,10 @@ function checkStorage(blocked) {
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));
 try {
-  const html = readFileSync(new URL('../dist/ecg-generator.html', import.meta.url), 'utf8');
+  // Exercise all synchronous interactions under a restrictive worker policy.
+  // test/worker.mjs covers actual asynchronous workers in both builds.
+  const html = readFileSync(new URL('../dist/ecg-generator.html', import.meta.url), 'utf8')
+    .replace('<head>','<head><script>window.Worker=undefined</script>');
   const file = join(tmp, 'check.html');
   writeFileSync(file, html.replace(/<\/body>(?=\s*<\/html>\s*$)/, () => `<script>
     try { (${checkApp})(${JSON.stringify(PRESETS.map(({ id, name, display }) => ({ id, name, display })))}); document.body.textContent = 'ECG_BROWSER_PASS'; }

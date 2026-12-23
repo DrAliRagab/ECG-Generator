@@ -3531,6 +3531,70 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
   return ecg;
 }
 
+// ---- src/runtime/simulation.js
+
+
+function simulateMessage(spec, send) {
+  try {
+    const ecg = generateECG(spec);
+    send({ ecg }, [...new Set(Object.values(ecg.leads).map(a=>a.buffer))]);
+  } catch (err) {
+    send({ error:err.message });
+  }
+}
+
+// Only one simulation can be in flight. A display edit can reattach to it;
+// a different signal terminates it instead of queuing behind a long recording.
+function simulationRunner(createWorker, accept, fail) {
+  let worker, pending, blocked = false, wanted = false;
+  function stop() {
+    worker.terminate();
+    worker = pending = undefined;
+  }
+  function receive({ecg,error}) {
+    pending = undefined;
+    if (!wanted) return;
+    if (error) fail(new Error(error));
+    else accept(ecg);
+  }
+  function fallback() {
+    const spec = pending;
+    if (worker) stop();
+    blocked = true;
+    if (wanted && spec) simulateMessage(spec,receive);
+  }
+  return {
+    invalidate() { wanted = false; },
+    run(spec) {
+      wanted = true;
+      if (pending) {
+        if (JSON.stringify(pending) === JSON.stringify(spec)) return;
+        stop();
+      }
+      pending = spec;
+      if (blocked) return fallback();
+      try {
+        if (!worker) {
+          const instance = worker = createWorker();
+          instance.onmessage = ({data})=>{ if (worker === instance) receive(data); };
+          instance.onerror = instance.onmessageerror = ()=>{ if (worker === instance) fallback(); };
+        }
+        worker.postMessage(spec);
+      } catch { fallback(); }
+    },
+  };
+}
+
+// ---- web/worker.js
+
+
+// Module worker in development; the offline bundle executes this same entry
+// in its worker scope and stops before loading the user interface.
+if (typeof document === 'undefined') {
+  self.onmessage = ({ data }) => simulateMessage(data, (result,buffers)=>self.postMessage(result,buffers));
+}
+
+if (typeof document === "undefined") return;
 // ---- src/validation/display.js
 
 
@@ -8170,12 +8234,26 @@ function recordingCache() {
 
 
 
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const clone = (x) => JSON.parse(JSON.stringify(x ?? {}));
 
 const state = { spec: { seed: 7, duration: 10 }, timer: null, jsonDirty: false };
 const recordings = recordingCache();
+// The standalone file runs a classic inline script. Reuse its source for the
+// worker so file:// needs neither a server nor a second copy of the engine.
+const inlineApp = document.currentScript?.textContent;
+function createSimulationWorker() {
+  if (!inlineApp) return new Worker(new URL('./worker.js',document.baseURI),{type:'module'});
+  const url = URL.createObjectURL(new Blob([inlineApp],{type:'text/javascript'}));
+  try { return new Worker(url); }
+  finally { URL.revokeObjectURL(url); }
+}
+const simulation = simulationRunner(createSimulationWorker,ecg=>{
+  recordings.store(ecg);
+  paintRecording(ecg);
+},generationError);
 
 // ------------------------------------------------------------------ helpers
 function getPath(obj, path) {
@@ -8634,6 +8712,7 @@ function showWarnings(messages) {
 }
 
 function invalidate(message) {
+  simulation.invalidate();
   showWarnings([]);
   state.history.pending();
   clearTimeout(state.timer);
@@ -8675,11 +8754,13 @@ function generate() {
   try {
     const { spec, cached } = recordings.prepare(state.spec);
     state.spec.seed = spec.seed;
-    if (cached) paintRecording(cached);
+    if (cached) {
+      simulation.invalidate();
+      paintRecording(cached);
+    }
     else {
-      const ecg = generateECG(clone(spec));
-      recordings.store(ecg);
-      paintRecording(ecg);
+      invalidate('Updating ECG.');
+      simulation.run(clone(spec));
     }
   } catch (err) { generationError(err); }
   $('#json').value = JSON.stringify(state.spec, null, 2);

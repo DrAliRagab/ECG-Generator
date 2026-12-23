@@ -54,7 +54,7 @@
     "test": "node test/verify.mjs && node --test test/regression.mjs test/training.mjs test/physiology.mjs test/ui.mjs test/architecture.mjs",
     "test:ui": "node --test --experimental-test-coverage --test-coverage-include=src/ui/*.js --test-coverage-include=src/validation/consistency.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/ui.mjs",
     "test:physiology": "node --test --experimental-test-coverage --test-coverage-include=src/**/phys-*.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/physiology.mjs",
-    "test:browser": "node test/browser.mjs",
+    "test:browser": "node test/browser.mjs && node test/worker.mjs",
     "test:training": "node --test --experimental-test-coverage --test-coverage-include=src/education/*.js --test-coverage-include=src/render/annotations.js --test-coverage-include=src/render/monitor.js --test-coverage-include=src/export/csv.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/training.mjs",
     "test:types": "npm exec --yes --package=typescript@5.9.3 -- tsc --strict --noEmit --module nodenext test/types.mts",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/**/*.js --test-coverage-lines=97 --test-coverage-branches=90 --test-coverage-functions=92 test/verify.mjs test/regression.mjs test/training.mjs test/physiology.mjs test/ui.mjs test/architecture.mjs",
