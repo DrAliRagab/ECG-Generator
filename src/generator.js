@@ -8,6 +8,7 @@ import { simulate } from './rhythm.js';
 import { checkSpec } from './validate.js';
 import { renderPlaced, project } from './synth.js';
 import { addContinuous, addSpikes, addArtifacts } from './continuous.js';
+import { profileInput, orientComponents } from './phys-profile.js';
 
 export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
@@ -17,7 +18,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
   const duration = spec.duration ?? 10;
   const seed = spec.seed ?? Math.floor(Math.random() * 1e9);
   let rng = makeRng(seed);
-  const input = { ...spec, duration };
+  const input = { ...profileInput(spec), duration };
   let sim = simulate(input, rng);
   // Preserve seeded recordings which already demonstrate the requested origins.
   // Replay only when a visible segment fell short; carry the replay RNG forward
@@ -53,6 +54,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
     const opts = { kind, axis: a.axis, variation: { amp: 1 + 0.03 * rng.normal() } };
     if (a.shape) { opts.pd = [100, 80, 120][a.shape]; opts.variation.amp *= [1, 0.75, 1.3][a.shape]; }
     const p = buildP(heart, opts);
+    if (spec.physiology) orientComponents(p.components, spec.physiology, Math.sin(2*Math.PI*r.atrial.respRate*a.t/60));
     placed.push({ origin: a.t, components: p.components, type: 'P' });
   }
 
@@ -73,7 +75,8 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
   for (const v of sim.ventricular) {
     if (v.t < -margin || v.t > duration + 0.5) continue;
     const heart = segHeart(v.seg);
-    const resp = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
+    const phase = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
+    const resp = phase * (spec.physiology?.breathing ?? 1);
     const variation = { frontal: 4 * resp, amp: 1 + 0.04 * resp + 0.012 * rng.normal() };
     let kind = v.kind;
     if (kind === 'junctional') kind = 'conducted';
@@ -97,6 +100,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
       b.components.push({ type: 'g', t: b.qrsDuration + 4, sl: 6, sr: 8, leads: { V1: 0.12, V2: 0.1 }, tag: 'high-r' });
       if (tw) b.components.push({ type: 'g', t: tw.t, sl: tw.sl, sr: tw.sr, leads: { V2: -0.17 }, tag: 't' });
     }
+    if (spec.physiology) orientComponents(b.components, spec.physiology, phase);
     placed.push({ origin: v.t, components: b.components, type: 'QRS' });
     beats.push({ ...v, qrsDuration: b.qrsDuration, qt: b.qt, components: b.components, heart });
   }
@@ -115,7 +119,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
   addArtifacts(leads, noise, { fs, t0, rng });
   leads = applyLeadReversal(leads, spec.leadReversal);
 
-  const measurements = measure(sim, beats, duration, projection, spec.leadReversal);
+  const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
   if (includeVector) {
     ecg.vector = { xyz: vcg, projection: applyLeadReversal(projection, spec.leadReversal) };
@@ -136,7 +140,7 @@ export function segmentMeasurements(ecg) {
       .map(e => ({ ...e, t: e.t - start, seg: 0 }));
     const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
       atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
-    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal);
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology);
   });
 }
 
@@ -172,7 +176,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function measure(sim, beats, duration, projection, reversal) {
+function measure(sim, beats, duration, projection, reversal, physiology) {
   const vIn = sim.ventricular.filter((v) => v.t >= 0 && v.t <= duration);
   const aIn = sim.atrial.filter((a) => a.t >= 0 && a.t <= duration && a.kind !== 'retrograde');
   const rrs = [];
@@ -240,6 +244,7 @@ function measure(sim, beats, duration, projection, reversal) {
   const sinusP = sim.atrial.find((a) => a.t >= 0 && (a.kind === 'sinus' || a.kind === 'ectopic'));
   if (sinusP && !noP && !allVF) {
     const p = buildP(sim.segments[sinusP.seg].heart, { kind: sinusP.kind === 'sinus' ? 'sinus' : 'ectopic', axis: sinusP.axis });
+    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*sinusP.t/60));
     pAxis = hexAxis(netVector(p.components.slice(0, 2), () => true), projection, reversal);
   }
   return {

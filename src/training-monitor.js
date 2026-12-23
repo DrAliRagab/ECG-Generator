@@ -1,3 +1,5 @@
+import { ageProfiles } from './phys-profile.js';
+
 // Elapsed simulation seconds are monotonic, including across repeated recordings.
 export function monitorEvents(ecg, from, to) {
   const beats = [];
@@ -17,11 +19,12 @@ export function monitorStatus(ecg, elapsed) {
   const events = ecg.sim.ventricular.filter(v => v.t >= Math.max(0, segment.start, time - 5) && v.t <= time);
   const last = events.at(-1)?.t ?? Math.max(0, segment.start);
   let rate = events.length >= 2 ? Math.round(60000 / ((last - events[0].t) * 1000 / (events.length - 1))) : null;
+  const [low,high] = ageProfiles[ecg.spec.physiology?.age]?.hr ?? [50,120];
   let alarm = '';
   if (mechanism === 'vf' || mechanism === 'ventricular-flutter') alarm = 'Disorganised ventricular activity';
   else if (time - last >= 3) { alarm = 'No QRS for 3 s'; rate = null; }
-  else if (rate !== null && rate < 50) alarm = 'Low rate';
-  else if (rate > 120) alarm = 'High rate';
+  else if (rate !== null && rate < low) alarm = 'Low rate';
+  else if (rate > high) alarm = 'High rate';
   return { alarm, rate, segment: segment.index, time };
 }
 

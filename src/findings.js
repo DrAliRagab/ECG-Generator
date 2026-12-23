@@ -4,6 +4,8 @@
 //
 // describeTracing(ecg) -> [ { label: '' | '0–6 s', groups: [ { name, items: [string] } ] } ]
 
+import { ageProfiles } from './phys-profile.js';
+
 const FD_TERR = {
   septal: 'septal', anteroseptal: 'anteroseptal', anterior: 'anterior', anterolateral: 'anterolateral',
   'extensive-anterior': 'extensive anterior', lateral: 'lateral', 'high-lateral': 'high lateral', inferior: 'inferior',
@@ -56,7 +58,7 @@ const FD_STAGE = {
   aneurysm: (t) => `${t[0].toUpperCase() + t.slice(1)} left ventricular aneurysm (persistent ST elevation with Q waves)`,
 };
 
-function fdRhythm(r, heart, m, single, ev) {
+function fdRhythm(r, heart, m, single, ev, age) {
   const out = [];
   const a = r.atrial, av = r.av, v = r.ventricular, pace = r.pacing;
   const vm = v.mechanism;
@@ -97,6 +99,7 @@ function fdRhythm(r, heart, m, single, ev) {
         const cd = heart.conditions || {};
         if ((Number(cd.hyperkalemia) || 0) >= 3) { out.push(`No visible P waves (sinoventricular rhythm of severe hyperkalaemia), ${m.ventricularRate ?? Math.round(a.rate)} bpm`); break; }
         if (pace && (pace.mode === 'AAI' || pace.mode === 'DDD') && pace.rate >= a.rate) break; // the atria are paced: described under pacing
+        if (age) { out.push(`Sinus rhythm, ${rate} bpm`); break; }
         if (cd.paediatric) { out.push(`Sinus rhythm, ${rate} bpm (a normal rate for an infant)`); break; }
         if ((a.pause && a.pause.probability) || a.exitBlock) { out.push(`Sinus rhythm, underlying rate about ${Math.round(a.rate)} bpm`); break; }
         if (a.reentry && a.rate > 100) { out.push(`Sinus node re-entrant tachycardia, ${Math.round(a.rate)} bpm (abrupt onset, P waves identical to sinus P waves)`); break; }
@@ -259,11 +262,19 @@ export function describeTracing(ecg) {
       aberrant: ven.some((v) => v.kind === 'aberrant'),
       aberrantN: ven.filter((v) => v.kind === 'aberrant').length,
     };
-    const rhythm = fdRhythm(sg.rhythm, sg.heart, m, single, ev);
+    const profile = ecg.spec?.physiology;
+    const age = ageProfiles[profile?.age];
+    const rhythm = fdRhythm(sg.rhythm, sg.heart, m, single, ev, age);
     const h = fdHeart(sg.heart, sg.rhythm);
+    if (age) {
+      h.other = h.other.filter(s => !s.startsWith('Paediatric pattern'));
+      h.other.unshift(`${age.label} teaching profile · reference rate ${age.hr.join('–')} bpm`);
+    }
+    if (profile?.habitus) h.other.push(`Simulated ${profile.habitus} body habitus`);
+    if (profile?.orientation) h.other.push(`Frontal rotation ${profile.orientation}°`);
     // Axis: from the measured frontal QRS axis, when it is abnormal and the rhythm has organised QRS complexes
     const ax = m.qrsAxis;
-    if (single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
+    if (!age && single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
       const a = ((ax + 180) % 360 + 360) % 360 - 180;
       let axTxt = '';
       if (a <= -90 || a > 180) axTxt = `Extreme axis deviation ("northwest" axis, ${Math.round(ax)}°)`;

@@ -86,6 +86,9 @@
   .vectorPlots { display:grid; grid-template-columns:repeat(5,1fr); gap:5px }
   .vectorBoard canvas { display:block; width:100%; height:auto; background:#17263e; margin:8px 0 }
   #loop0 { cursor:grab; touch-action:none }
+  .parameterGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr)); gap:10px 18px; margin:16px 0 }
+  .parameterGrid label { justify-content:space-between }
+  #settingsInfo { overflow:auto }
   @media(max-width:850px) { .vectorPlots { grid-template-columns:repeat(2,1fr) } #loop0 { max-width:260px; margin:auto } .vectorPlots div:first-child { grid-column:span 2 } }
   #timeBar { display:flex; border-radius:6px; overflow:hidden }
   #timeBar span { background:#235864; color:white; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:38px; text-indent:6px }
@@ -1462,6 +1465,70 @@ function vecSpec(v) {
   return [0, 0, 0];
 }
 
+// ---- src/phys-profile.js
+
+
+// Representative ages and teaching bounds: RCH Melbourne, Basic paediatric
+// ECG interpretation (2023), Additional Notes. PR limits use the example rate.
+const ageProfiles = {
+  neonatal: { label: 'Neonate (2 weeks)', rate:145, hr:[120,170], axis:110, axes:[30,180], pr:90, maxPR:110, qrs:50, maxQRS:70, p:60, rv:1, shift:-62, breaths:40 },
+  infant: { label:'Infant (6 months)', rate:145, hr:[110,170], axis:75, axes:[10,110], pr:110, maxPR:130, qrs:55, maxQRS:75, p:70, rv:0.7, shift:-56, breaths:30 },
+  child: { label:'Child (6 years)', rate:100, hr:[75,140], axis:65, axes:[20,120], pr:130, maxPR:160, qrs:60, maxQRS:75, p:80, rv:0, shift:-38, breaths:22 },
+  adolescent: { label:'Adolescent (14 years)', rate:85, hr:[60,115], axis:60, axes:[20,120], pr:150, maxPR:170, qrs:70, maxQRS:85, p:90, rv:0, shift:-10, breaths:16 },
+};
+
+const physiologyFields = {
+  age: ['Age profile', Object.keys(ageProfiles)],
+  habitus: ['Body habitus', ['slender','broad']],
+  orientation: ['Frontal rotation (°)', -90,90],
+  breathing: ['Respiratory depth (×)', 0,3],
+  breaths: ['Breaths/min', 4,80,1],
+};
+
+function checkedSettings(group, settings, fields) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${group} must be an object`);
+  const result = {};
+  for (const [key, value] of Object.entries(settings)) {
+    if (!Object.hasOwn(fields,key)) throw new Error(`Unknown ${group} option: ${key}`);
+    const [,min,max,step] = fields[key];
+    if (Array.isArray(min)) {
+      if (!min.includes(value)) throw new Error(`${group}.${key}: choose ${min.join(', ')}`);
+    } else if (!Number.isFinite(value) || value < min || value > max || (step === 1 && !Number.isInteger(value))) {
+      throw new Error(`${group}.${key}: expected ${step === 1 ? 'an integer' : 'a number'} from ${min} to ${max}`);
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
+function profileInput(spec) {
+  const settings = spec.physiology;
+  if (!settings) return spec;
+  const age = ageProfiles[settings.age];
+  const atrial = {};
+  const defaults = { rhythm: { atrial } };
+  if (age) {
+    defaults.heart = { p:{ duration:age.p }, qrs:{ axis:age.axis, duration:age.qrs },
+      hypertrophy:{ rvh:age.rv }, conditions:{ paediatric:true }, t:{ anteriorShift:age.shift } };
+    defaults.rhythm.av = { pr:age.pr };
+    atrial.rate = age.rate;
+    atrial.respRate = age.breaths;
+  }
+  if (settings.breaths != null) atrial.respRate = settings.breaths;
+  if (settings.breathing != null) atrial.rsa = 0.03 * settings.breathing;
+  return deepMerge(defaults,spec);
+}
+
+// Apply an illustrative torso gain and orientation to each placed dipole.
+// Preserve lead-local terms; they are already expressed in electrode space.
+function orientComponents(components, settings, phase) {
+  const [gain, angle] = settings.habitus === 'slender' ? [1.1,12] : settings.habitus === 'broad' ? [0.8,-12] : [1,0];
+  const turn = angle + (settings.orientation ?? 0);
+  const tilt = (settings.breathing ?? 0) * 3 * phase;
+  if (!turn && !tilt && gain === 1) return;
+  for (const c of components) if (c.v) c.v = scale(rotHorizontal(rotFrontal(c.v,turn),tilt),gain);
+}
+
 // ---- src/rhythm.js
 // Rhythm & conduction simulator.
 //
@@ -2158,6 +2225,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
 
 
 
+
 const SPEC_CONDITION_KEYS = [
   'alternans', 'apicalHCM', 'arvc', 'brugada', 'bundgaard', 'crochetage', 'deWinter', 'dextroAxis', 'dextrocardia',
   'diffuseIschemia', 'digoxin', 'earlyRepolarization', 'epsilon', 'hypercalcemia', 'hyperkalemia', 'hypocalcemia',
@@ -2192,7 +2260,7 @@ const SPEC_QT_FORMULAS = ['bazett', 'fridericia', 'framingham', 'hodges'];
 const SPEC_P_MORPH = ['normal', 'pulmonale', 'mitrale'];
 const SPEC_REVERSALS = ['none', 'LA-RA', 'LA-LL', 'RA-LL', 'V1-V2', 'precordial-reversed', 'V1V2-high'];
 const SPEC_NOISE_KEYS = ['baseline', 'baselineFreq', 'muscle', 'powerline', 'powerlineFreq', 'motion', 'tremor', 'tremorFreq'];
-const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs'];
+const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs', 'physiology'];
 const SPEC_SEGMENT_KEYS = ['rhythm', 'heart', 'duration'];
 const SPEC_AV_EXTRA_KEYS = ['ashman'];
 
@@ -2342,6 +2410,7 @@ function specCheckRhythm(r, where) {
 function checkSpec(spec = {}) {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('ECG spec must be an object');
   const out = specCheckKeys('spec', spec, SPEC_TOP_KEYS);
+  if (out.physiology !== undefined) out.physiology = checkedSettings('physiology',out.physiology,physiologyFields);
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');
@@ -2719,6 +2788,7 @@ function addArtifacts(leads, noise, { fs, t0, rng }) {
 
 
 
+
 const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
 function generateECG(spec = {}, { includeVector = false } = {}) {
@@ -2727,7 +2797,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
   const duration = spec.duration ?? 10;
   const seed = spec.seed ?? Math.floor(Math.random() * 1e9);
   let rng = makeRng(seed);
-  const input = { ...spec, duration };
+  const input = { ...profileInput(spec), duration };
   let sim = simulate(input, rng);
   // Preserve seeded recordings which already demonstrate the requested origins.
   // Replay only when a visible segment fell short; carry the replay RNG forward
@@ -2763,6 +2833,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
     const opts = { kind, axis: a.axis, variation: { amp: 1 + 0.03 * rng.normal() } };
     if (a.shape) { opts.pd = [100, 80, 120][a.shape]; opts.variation.amp *= [1, 0.75, 1.3][a.shape]; }
     const p = buildP(heart, opts);
+    if (spec.physiology) orientComponents(p.components, spec.physiology, Math.sin(2*Math.PI*r.atrial.respRate*a.t/60));
     placed.push({ origin: a.t, components: p.components, type: 'P' });
   }
 
@@ -2783,7 +2854,8 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
   for (const v of sim.ventricular) {
     if (v.t < -margin || v.t > duration + 0.5) continue;
     const heart = segHeart(v.seg);
-    const resp = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
+    const phase = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
+    const resp = phase * (spec.physiology?.breathing ?? 1);
     const variation = { frontal: 4 * resp, amp: 1 + 0.04 * resp + 0.012 * rng.normal() };
     let kind = v.kind;
     if (kind === 'junctional') kind = 'conducted';
@@ -2807,6 +2879,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
       b.components.push({ type: 'g', t: b.qrsDuration + 4, sl: 6, sr: 8, leads: { V1: 0.12, V2: 0.1 }, tag: 'high-r' });
       if (tw) b.components.push({ type: 'g', t: tw.t, sl: tw.sl, sr: tw.sr, leads: { V2: -0.17 }, tag: 't' });
     }
+    if (spec.physiology) orientComponents(b.components, spec.physiology, phase);
     placed.push({ origin: v.t, components: b.components, type: 'QRS' });
     beats.push({ ...v, qrsDuration: b.qrsDuration, qt: b.qt, components: b.components, heart });
   }
@@ -2825,7 +2898,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
   addArtifacts(leads, noise, { fs, t0, rng });
   leads = applyLeadReversal(leads, spec.leadReversal);
 
-  const measurements = measure(sim, beats, duration, projection, spec.leadReversal);
+  const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
   if (includeVector) {
     ecg.vector = { xyz: vcg, projection: applyLeadReversal(projection, spec.leadReversal) };
@@ -2846,7 +2919,7 @@ function segmentMeasurements(ecg) {
       .map(e => ({ ...e, t: e.t - start, seg: 0 }));
     const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
       atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
-    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal);
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology);
   });
 }
 
@@ -2882,7 +2955,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function measure(sim, beats, duration, projection, reversal) {
+function measure(sim, beats, duration, projection, reversal, physiology) {
   const vIn = sim.ventricular.filter((v) => v.t >= 0 && v.t <= duration);
   const aIn = sim.atrial.filter((a) => a.t >= 0 && a.t <= duration && a.kind !== 'retrograde');
   const rrs = [];
@@ -2950,6 +3023,7 @@ function measure(sim, beats, duration, projection, reversal) {
   const sinusP = sim.atrial.find((a) => a.t >= 0 && (a.kind === 'sinus' || a.kind === 'ectopic'));
   if (sinusP && !noP && !allVF) {
     const p = buildP(sim.segments[sinusP.seg].heart, { kind: sinusP.kind === 'sinus' ? 'sinus' : 'ectopic', axis: sinusP.axis });
+    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*sinusP.t/60));
     pAxis = hexAxis(netVector(p.components.slice(0, 2), () => true), projection, reversal);
   }
   return {
@@ -3317,6 +3391,7 @@ function renderSVG(ecg, opts = {}) {
 
 
 
+
 const REPORT_VERSION = '1.0';
 
 const fmt = (v, unit = '') => (v === null || v === undefined || Number.isNaN(v) ? '—' : `${v}${unit}`);
@@ -3385,7 +3460,22 @@ function buildReport(ecg, ctx = {}) {
     ],
   });
 
-  if (heart.conditions && heart.conditions.paediatric) {
+  const age = ageProfiles[spec.physiology?.age];
+  if (age) {
+    const [table,note] = sections[0].blocks;
+    table.head[2] = age.label;
+    const limits = [
+      [m.ventricularRate, ...age.hr, 'bpm'], [m.atrialRate, ...age.hr, 'bpm'],
+      [m.pr,null,age.maxPR,'ms'], [m.qrs,null,age.maxQRS,'ms'], null, null, [m.pAxis,0,90,'°'], [m.qrsAxis,...age.axes,'°'], null,
+    ];
+    table.rows.forEach((row,i) => {
+      if (!limits[i]) { row[2] = 'No profile range'; row[3] = ''; return; }
+      const [value,lo,hi,unit] = limits[i];
+      row[2] = `${lo == null ? '≤ ' : lo + '–'}${hi} ${unit}`;
+      if (value != null && (i !== 0 || value !== 0)) row[3] = rangeFlag(value,lo,hi);
+    });
+    note.text = `Teaching ranges for ${age.label}. PR upper limit at the example rate (${age.rate} bpm); PR varies with rate. Source: Royal Children’s Hospital Melbourne, Basic paediatric ECG interpretation (2023). Model values only.`;
+  } else if (heart.conditions && heart.conditions.paediatric) {
     // adult ranges would flag a normal infant's rate, PR and axis as abnormal
     for (const row of sections.find((x) => x.heading === 'Measurements').blocks[0].rows) if (['Ventricular rate', 'Atrial rate', 'PR interval', 'QRS axis'].includes(row[0])) row[3] = 'Adult range does not apply';
   }
@@ -3500,6 +3590,8 @@ function reportHeadline(ecg) {
 //
 // describeTracing(ecg) -> [ { label: '' | '0–6 s', groups: [ { name, items: [string] } ] } ]
 
+
+
 const FD_TERR = {
   septal: 'septal', anteroseptal: 'anteroseptal', anterior: 'anterior', anterolateral: 'anterolateral',
   'extensive-anterior': 'extensive anterior', lateral: 'lateral', 'high-lateral': 'high lateral', inferior: 'inferior',
@@ -3552,7 +3644,7 @@ const FD_STAGE = {
   aneurysm: (t) => `${t[0].toUpperCase() + t.slice(1)} left ventricular aneurysm (persistent ST elevation with Q waves)`,
 };
 
-function fdRhythm(r, heart, m, single, ev) {
+function fdRhythm(r, heart, m, single, ev, age) {
   const out = [];
   const a = r.atrial, av = r.av, v = r.ventricular, pace = r.pacing;
   const vm = v.mechanism;
@@ -3593,6 +3685,7 @@ function fdRhythm(r, heart, m, single, ev) {
         const cd = heart.conditions || {};
         if ((Number(cd.hyperkalemia) || 0) >= 3) { out.push(`No visible P waves (sinoventricular rhythm of severe hyperkalaemia), ${m.ventricularRate ?? Math.round(a.rate)} bpm`); break; }
         if (pace && (pace.mode === 'AAI' || pace.mode === 'DDD') && pace.rate >= a.rate) break; // the atria are paced: described under pacing
+        if (age) { out.push(`Sinus rhythm, ${rate} bpm`); break; }
         if (cd.paediatric) { out.push(`Sinus rhythm, ${rate} bpm (a normal rate for an infant)`); break; }
         if ((a.pause && a.pause.probability) || a.exitBlock) { out.push(`Sinus rhythm, underlying rate about ${Math.round(a.rate)} bpm`); break; }
         if (a.reentry && a.rate > 100) { out.push(`Sinus node re-entrant tachycardia, ${Math.round(a.rate)} bpm (abrupt onset, P waves identical to sinus P waves)`); break; }
@@ -3755,11 +3848,19 @@ function describeTracing(ecg) {
       aberrant: ven.some((v) => v.kind === 'aberrant'),
       aberrantN: ven.filter((v) => v.kind === 'aberrant').length,
     };
-    const rhythm = fdRhythm(sg.rhythm, sg.heart, m, single, ev);
+    const profile = ecg.spec?.physiology;
+    const age = ageProfiles[profile?.age];
+    const rhythm = fdRhythm(sg.rhythm, sg.heart, m, single, ev, age);
     const h = fdHeart(sg.heart, sg.rhythm);
+    if (age) {
+      h.other = h.other.filter(s => !s.startsWith('Paediatric pattern'));
+      h.other.unshift(`${age.label} teaching profile · reference rate ${age.hr.join('–')} bpm`);
+    }
+    if (profile?.habitus) h.other.push(`Simulated ${profile.habitus} body habitus`);
+    if (profile?.orientation) h.other.push(`Frontal rotation ${profile.orientation}°`);
     // Axis: from the measured frontal QRS axis, when it is abnormal and the rhythm has organised QRS complexes
     const ax = m.qrsAxis;
-    if (single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
+    if (!age && single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
       const a = ((ax + 180) % 360 + 360) % 360 - 180;
       let axTxt = '';
       if (a <= -90 || a > 180) axTxt = `Extreme axis deviation ("northwest" axis, ${Math.round(ax)}°)`;
@@ -5820,6 +5921,8 @@ function quizTool({ root, download }) {
 }
 
 // ---- src/training-monitor.js
+
+
 // Elapsed simulation seconds are monotonic, including across repeated recordings.
 function monitorEvents(ecg, from, to) {
   const beats = [];
@@ -5839,11 +5942,12 @@ function monitorStatus(ecg, elapsed) {
   const events = ecg.sim.ventricular.filter(v => v.t >= Math.max(0, segment.start, time - 5) && v.t <= time);
   const last = events.at(-1)?.t ?? Math.max(0, segment.start);
   let rate = events.length >= 2 ? Math.round(60000 / ((last - events[0].t) * 1000 / (events.length - 1))) : null;
+  const [low,high] = ageProfiles[ecg.spec.physiology?.age]?.hr ?? [50,120];
   let alarm = '';
   if (mechanism === 'vf' || mechanism === 'ventricular-flutter') alarm = 'Disorganised ventricular activity';
   else if (time - last >= 3) { alarm = 'No QRS for 3 s'; rate = null; }
-  else if (rate !== null && rate < 50) alarm = 'Low rate';
-  else if (rate > 120) alarm = 'High rate';
+  else if (rate !== null && rate < low) alarm = 'Low rate';
+  else if (rate > high) alarm = 'High rate';
   return { alarm, rate, segment: segment.index, time };
 }
 
@@ -5881,7 +5985,7 @@ function monitorTool({ root, ecg, display, data, download, open }) {
     <div class="toolrow"><label>Instructor <select id="rhythmChoice"><option value="">Original case</option>${PRESETS.map(p => `<option value="${p.id}">${toolText(p.name)}</option>`).join('')}</select></label>
       <button id="switchRhythm">Change rhythm</button>
       <button id="defib">Defibrillation example</button><button id="cardiovert">Cardioversion example</button></div>
-    <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Alarm limits: below 50 or above 120 bpm, no QRS for 3 s, or simulated VF/flutter.</p>
+    <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Simulated alarms use the age profile range (otherwise 50–120 bpm), no QRS for 3 s, or VF/flutter.</p>
     <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop and save before leaving the monitor or changing cases.</p>`;
   const canvas = get('traces'), ctx = canvas.getContext('2d'), slider = get('reviewTime');
   if (data?.rows) {
@@ -6647,7 +6751,77 @@ function vectorTool({ root, ecg: original }) {
   return stop;
 }
 
+// ---- web/physiology.js
+
+
+
+
+// Shared preview workflow: never replace the main tracing before explicit Apply.
+function settingsTool({root,ecg,applySpec}, group, fields, help) {
+  const get = id => root.querySelector('#' + id);
+  const parameters = ecg.spec[group] || {};
+  root.innerHTML = `<p>${help}</p><div class="parameterGrid">${Object.entries(fields).map(([key,[label,min,max,step]]) =>
+    `<label>${label}${Array.isArray(min) ? `<select id="param-${key}"><option value="">Default</option>${min.map(s =>
+      `<option value="${s}">${ageProfiles[s]?.label || s}</option>`).join('')}</select>` :
+    `<input id="param-${key}" type="number" min="${min}" max="${max}" step="${step || 'any'}" placeholder="${min} to ${max}">`}</label>`).join('')}</div>
+    <div class="toolrow"><label><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
+    <button id="previewSettings">Preview</button><button id="applySettings" class="primary">Apply to generator</button>
+    <button id="resetSettings">Clear settings</button></div>
+    <output id="settingsStatus" role="status"></output><div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
+  let result;
+  function invalidate() {
+    result = null; get('applySettings').disabled = true;
+    get('settingsPaper').replaceChildren(); get('settingsInfo').replaceChildren();
+    get('settingsStatus').textContent = 'Preview to check the updated settings.';
+  }
+  for (const key in fields) {
+    const input = get('param-' + key);
+    input.value = parameters[key] ?? '';
+    input.oninput = input.onchange = invalidate;
+  }
+  get('freshCase').onchange = invalidate;
+  function preview() {
+    invalidate();
+    const settings = {};
+    for (const key in fields) {
+      const el = get('param-' + key);
+      if (!el.reportValidity()) return;
+      if (el.value !== '') settings[key] = el.type === 'number' ? +el.value : el.value;
+    }
+    const spec = get('freshCase').checked ? {} : { ...ecg.spec };
+    if (Object.keys(settings).length) spec[group] = settings;
+    else delete spec[group];
+    try {
+      result = generateECG({ ...spec, seed:ecg.seed });
+      const m = result.measurements;
+      get('settingsStatus').textContent = `Model: ${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} ms · QRS ${m.qrs ?? '—'} ms · QTc ${m.qtc ?? '—'} ms · QRS axis ${m.qrsAxis ?? '—'}°`;
+      toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
+      if (settings.age) {
+        const [table,note] = buildReport(result).sections.find(s => s.heading === 'Measurements').blocks;
+        get('settingsInfo').innerHTML = `<p>${toolText(note.text)}</p><table>${[table.head,...table.rows].map(row =>
+          `<tr>${row.map(v=>`<td>${toolText(v)}</td>`).join('')}</tr>`).join('')}</table>`;
+      }
+      get('applySettings').disabled = false;
+    } catch (error) { get('settingsStatus').textContent = error.message; }
+  }
+  get('previewSettings').onclick = preview;
+  get('applySettings').onclick = () => applySpec(result.spec);
+  get('resetSettings').onclick = () => {
+    for (const key in fields) get('param-' + key).value = '';
+    get('freshCase').checked = false;
+    preview();
+  };
+  preview();
+}
+
+function physiologyTool(ctx) {
+  settingsTool(ctx,'physiology',physiologyFields,
+    'Blank fields keep the usual defaults. Explicit heart and rhythm settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Orientation and breathing effects are illustrative. Preview shows up to 10 seconds.');
+}
+
 // ---- web/app.js
+
+
 
 
 
@@ -6679,12 +6853,13 @@ function setPath(obj, path, val) {
   else o[ks[ks.length - 1]] = val;
 }
 function effective() {
+  const input = profileInput(state.spec);
   return {
     duration: 10,
     leadReversal: 'none',
     ...state.spec,
-    rhythm: deepMerge(DEFAULT_RHYTHM, state.spec.rhythm || {}),
-    heart: deepMerge(DEFAULT_HEART, state.spec.heart || {}),
+    rhythm: deepMerge(DEFAULT_RHYTHM, input.rhythm || {}),
+    heart: deepMerge(DEFAULT_HEART, input.heart || {}),
   };
 }
 function parseVal(el) {
@@ -7270,7 +7445,14 @@ function setupTraining() {
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
     cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data,
-      applyScenario, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
+      applyScenario, applySpec, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
+  }
+  function applySpec(spec) {
+    close();
+    state.spec = clone(spec);
+    ui('title').value = '';
+    specToUi();
+    generate();
   }
   function applyScenario(spec) {
     close();
@@ -7290,7 +7472,7 @@ function setupTraining() {
     specToUi();
     generate();
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool, Vectorcardiography: vectorTool };
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool, Vectorcardiography: vectorTool, Physiology: physiologyTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

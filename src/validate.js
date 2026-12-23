@@ -6,6 +6,7 @@
 
 import { DEFAULT_HEART, TERRITORIES, FOCI } from './morphology.js';
 import { DEFAULT_RHYTHM } from './rhythm.js';
+import { checkedSettings, physiologyFields } from './phys-profile.js';
 
 const SPEC_CONDITION_KEYS = [
   'alternans', 'apicalHCM', 'arvc', 'brugada', 'bundgaard', 'crochetage', 'deWinter', 'dextroAxis', 'dextrocardia',
@@ -41,7 +42,7 @@ const SPEC_QT_FORMULAS = ['bazett', 'fridericia', 'framingham', 'hodges'];
 const SPEC_P_MORPH = ['normal', 'pulmonale', 'mitrale'];
 const SPEC_REVERSALS = ['none', 'LA-RA', 'LA-LL', 'RA-LL', 'V1-V2', 'precordial-reversed', 'V1V2-high'];
 const SPEC_NOISE_KEYS = ['baseline', 'baselineFreq', 'muscle', 'powerline', 'powerlineFreq', 'motion', 'tremor', 'tremorFreq'];
-const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs'];
+const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs', 'physiology'];
 const SPEC_SEGMENT_KEYS = ['rhythm', 'heart', 'duration'];
 const SPEC_AV_EXTRA_KEYS = ['ashman'];
 
@@ -191,6 +192,7 @@ function specCheckRhythm(r, where) {
 export function checkSpec(spec = {}) {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('ECG spec must be an object');
   const out = specCheckKeys('spec', spec, SPEC_TOP_KEYS);
+  if (out.physiology !== undefined) out.physiology = checkedSettings('physiology',out.physiology,physiologyFields);
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');

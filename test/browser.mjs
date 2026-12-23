@@ -285,6 +285,15 @@ function checkApp(presets) {
   check(!el('#stripA svg g rect') && el('#compareReading').textContent.includes('0 changed'), 'identical traces');
   el('#closeTool').click();
   check(title() === 'Normal sinus rhythm', 'comparison keeps original ECG');
+  tool('Physiology');
+  change('#param-age','neonatal');
+  check(el('#applySettings').disabled,'stale physiology preview blocked');
+  el('#freshCase').click();
+  el('#previewSettings').click();
+  check(el('#settingsInfo').textContent.includes('Neonate') && el('#settingsStatus').textContent.includes('PR 90'), 'age preview');
+  el('#applySettings').click();
+  check(JSON.parse(el('#json').value).physiology.age === 'neonatal' && title() === 'Custom ECG','applied age');
+  select('normal');
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));

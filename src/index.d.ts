@@ -8,6 +8,11 @@ export type PaperStyle = 'light' | 'grey' | 'night';
 
 /** An ECG description: heart model, rhythm, optional segments, noise and lead reversal. See docs/API.md. */
 export interface ECGSpec {
+  physiology?: {
+    age?: 'neonatal' | 'infant' | 'child' | 'adolescent';
+    habitus?: 'slender' | 'broad';
+    orientation?: number; breathing?: number; breaths?: number;
+  };
   duration?: number;
   seed?: number;
   fs?: number;

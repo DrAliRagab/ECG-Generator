@@ -22,7 +22,7 @@ export function monitorTool({ root, ecg, display, data, download, open }) {
     <div class="toolrow"><label>Instructor <select id="rhythmChoice"><option value="">Original case</option>${PRESETS.map(p => `<option value="${p.id}">${toolText(p.name)}</option>`).join('')}</select></label>
       <button id="switchRhythm">Change rhythm</button>
       <button id="defib">Defibrillation example</button><button id="cardiovert">Cardioversion example</button></div>
-    <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Alarm limits: below 50 or above 120 bpm, no QRS for 3 s, or simulated VF/flutter.</p>
+    <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Simulated alarms use the age profile range (otherwise 50–120 bpm), no QRS for 3 s, or VF/flutter.</p>
     <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop and save before leaving the monitor or changing cases.</p>`;
   const canvas = get('traces'), ctx = canvas.getContext('2d'), slider = get('reviewTime');
   if (data?.rows) {

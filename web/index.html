@@ -86,6 +86,9 @@
   .vectorPlots { display:grid; grid-template-columns:repeat(5,1fr); gap:5px }
   .vectorBoard canvas { display:block; width:100%; height:auto; background:#17263e; margin:8px 0 }
   #loop0 { cursor:grab; touch-action:none }
+  .parameterGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr)); gap:10px 18px; margin:16px 0 }
+  .parameterGrid label { justify-content:space-between }
+  #settingsInfo { overflow:auto }
   @media(max-width:850px) { .vectorPlots { grid-template-columns:repeat(2,1fr) } #loop0 { max-width:260px; margin:auto } .vectorPlots div:first-child { grid-column:span 2 } }
   #timeBar { display:flex; border-radius:6px; overflow:hidden }
   #timeBar span { background:#235864; color:white; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:38px; text-indent:6px }

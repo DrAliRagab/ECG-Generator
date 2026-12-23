@@ -9,6 +9,8 @@ import { timelineTool } from './timeline.js';
 import { explainTool } from './explain.js';
 import { compareTool } from './compare.js';
 import { vectorTool } from './vector.js';
+import { physiologyTool } from './physiology.js';
+import { profileInput } from '../src/phys-profile.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -31,12 +33,13 @@ function setPath(obj, path, val) {
   else o[ks[ks.length - 1]] = val;
 }
 function effective() {
+  const input = profileInput(state.spec);
   return {
     duration: 10,
     leadReversal: 'none',
     ...state.spec,
-    rhythm: deepMerge(DEFAULT_RHYTHM, state.spec.rhythm || {}),
-    heart: deepMerge(DEFAULT_HEART, state.spec.heart || {}),
+    rhythm: deepMerge(DEFAULT_RHYTHM, input.rhythm || {}),
+    heart: deepMerge(DEFAULT_HEART, input.heart || {}),
   };
 }
 function parseVal(el) {
@@ -622,7 +625,14 @@ function setupTraining() {
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
     cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data,
-      applyScenario, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
+      applyScenario, applySpec, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
+  }
+  function applySpec(spec) {
+    close();
+    state.spec = clone(spec);
+    ui('title').value = '';
+    specToUi();
+    generate();
   }
   function applyScenario(spec) {
     close();
@@ -642,7 +652,7 @@ function setupTraining() {
     specToUi();
     generate();
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool, Vectorcardiography: vectorTool };
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool, Vectorcardiography: vectorTool, Physiology: physiologyTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

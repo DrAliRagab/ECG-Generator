@@ -12,6 +12,7 @@
 //   { kind: 'findings', title, segments }        what the tracing contains (findings.js describeTracing)
 
 import { describeTracing } from './findings.js';
+import { ageProfiles } from './phys-profile.js';
 
 const REPORT_VERSION = '1.0';
 
@@ -81,7 +82,22 @@ export function buildReport(ecg, ctx = {}) {
     ],
   });
 
-  if (heart.conditions && heart.conditions.paediatric) {
+  const age = ageProfiles[spec.physiology?.age];
+  if (age) {
+    const [table,note] = sections[0].blocks;
+    table.head[2] = age.label;
+    const limits = [
+      [m.ventricularRate, ...age.hr, 'bpm'], [m.atrialRate, ...age.hr, 'bpm'],
+      [m.pr,null,age.maxPR,'ms'], [m.qrs,null,age.maxQRS,'ms'], null, null, [m.pAxis,0,90,'°'], [m.qrsAxis,...age.axes,'°'], null,
+    ];
+    table.rows.forEach((row,i) => {
+      if (!limits[i]) { row[2] = 'No profile range'; row[3] = ''; return; }
+      const [value,lo,hi,unit] = limits[i];
+      row[2] = `${lo == null ? '≤ ' : lo + '–'}${hi} ${unit}`;
+      if (value != null && (i !== 0 || value !== 0)) row[3] = rangeFlag(value,lo,hi);
+    });
+    note.text = `Teaching ranges for ${age.label}. PR upper limit at the example rate (${age.rate} bpm); PR varies with rate. Source: Royal Children’s Hospital Melbourne, Basic paediatric ECG interpretation (2023). Model values only.`;
+  } else if (heart.conditions && heart.conditions.paediatric) {
     // adult ranges would flag a normal infant's rate, PR and axis as abnormal
     for (const row of sections.find((x) => x.heading === 'Measurements').blocks[0].rows) if (['Ventricular rate', 'Atrial rate', 'PR interval', 'QRS axis'].includes(row[0])) row[3] = 'Adult range does not apply';
   }

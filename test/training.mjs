@@ -126,6 +126,7 @@ test('monitor: rate and rhythm alarms clear at restart', () => {
     assert.equal(monitorStatus(ecg, 10).rate, null);
   }
   assert.equal(monitorStatus(sampleCase('normal'), 5).alarm, '');
+  assert.equal(monitorStatus(generateECG({ seed:7, physiology:{age:'infant'} }),5).alarm,'');
 });
 test('quiz bank: unique options, generated numeric keys, grading and complete interpretations', () => {
   assert.equal(quizTopics.length, 10);

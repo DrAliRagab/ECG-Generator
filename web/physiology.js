@@ -1,0 +1,66 @@
+import { generateECG, buildReport } from '../src/index.js';
+import { physiologyFields, ageProfiles } from '../src/phys-profile.js';
+import { toolPaper, toolText } from './tools.js';
+
+// Shared preview workflow: never replace the main tracing before explicit Apply.
+export function settingsTool({root,ecg,applySpec}, group, fields, help) {
+  const get = id => root.querySelector('#' + id);
+  const parameters = ecg.spec[group] || {};
+  root.innerHTML = `<p>${help}</p><div class="parameterGrid">${Object.entries(fields).map(([key,[label,min,max,step]]) =>
+    `<label>${label}${Array.isArray(min) ? `<select id="param-${key}"><option value="">Default</option>${min.map(s =>
+      `<option value="${s}">${ageProfiles[s]?.label || s}</option>`).join('')}</select>` :
+    `<input id="param-${key}" type="number" min="${min}" max="${max}" step="${step || 'any'}" placeholder="${min} to ${max}">`}</label>`).join('')}</div>
+    <div class="toolrow"><label><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
+    <button id="previewSettings">Preview</button><button id="applySettings" class="primary">Apply to generator</button>
+    <button id="resetSettings">Clear settings</button></div>
+    <output id="settingsStatus" role="status"></output><div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
+  let result;
+  function invalidate() {
+    result = null; get('applySettings').disabled = true;
+    get('settingsPaper').replaceChildren(); get('settingsInfo').replaceChildren();
+    get('settingsStatus').textContent = 'Preview to check the updated settings.';
+  }
+  for (const key in fields) {
+    const input = get('param-' + key);
+    input.value = parameters[key] ?? '';
+    input.oninput = input.onchange = invalidate;
+  }
+  get('freshCase').onchange = invalidate;
+  function preview() {
+    invalidate();
+    const settings = {};
+    for (const key in fields) {
+      const el = get('param-' + key);
+      if (!el.reportValidity()) return;
+      if (el.value !== '') settings[key] = el.type === 'number' ? +el.value : el.value;
+    }
+    const spec = get('freshCase').checked ? {} : { ...ecg.spec };
+    if (Object.keys(settings).length) spec[group] = settings;
+    else delete spec[group];
+    try {
+      result = generateECG({ ...spec, seed:ecg.seed });
+      const m = result.measurements;
+      get('settingsStatus').textContent = `Model: ${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} ms · QRS ${m.qrs ?? '—'} ms · QTc ${m.qtc ?? '—'} ms · QRS axis ${m.qrsAxis ?? '—'}°`;
+      toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
+      if (settings.age) {
+        const [table,note] = buildReport(result).sections.find(s => s.heading === 'Measurements').blocks;
+        get('settingsInfo').innerHTML = `<p>${toolText(note.text)}</p><table>${[table.head,...table.rows].map(row =>
+          `<tr>${row.map(v=>`<td>${toolText(v)}</td>`).join('')}</tr>`).join('')}</table>`;
+      }
+      get('applySettings').disabled = false;
+    } catch (error) { get('settingsStatus').textContent = error.message; }
+  }
+  get('previewSettings').onclick = preview;
+  get('applySettings').onclick = () => applySpec(result.spec);
+  get('resetSettings').onclick = () => {
+    for (const key in fields) get('param-' + key).value = '';
+    get('freshCase').checked = false;
+    preview();
+  };
+  preview();
+}
+
+export function physiologyTool(ctx) {
+  settingsTool(ctx,'physiology',physiologyFields,
+    'Blank fields keep the usual defaults. Explicit heart and rhythm settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Orientation and breathing effects are illustrative. Preview shows up to 10 seconds.');
+}
