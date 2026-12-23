@@ -33,6 +33,10 @@ jobs:
         if: matrix.node == 22
       - run: npm run test:seeds
         if: matrix.node == 22
+      - run: npm run test:quality
+        if: matrix.node == 22
+      - run: npm run review -- status --summary
+        if: matrix.node == 22
       - run: npm run test:types
         if: matrix.node == 22
       - run: npm run build

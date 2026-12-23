@@ -255,7 +255,7 @@ class PdfPage {
  */
 export function renderPDF(ecg, opts = {}) {
   const { pages, title, report, ecgId, generatedAt } = pdfReviewPages(ecg, opts);
-  if (opts.reviewSheet) pages.push(pdfReviewSheet({ title, report, ecgId }));
+  if (opts.reviewSheet) pages.push(pdfReviewSheet({ title, ecgId, reference:opts.reviewReference }));
   return pdfAssemble(pages, [], {
     Title: `${title} (synthetic ECG for review)`,
     Author: report.appName,
@@ -280,7 +280,7 @@ export function renderPDFCollection(items, meta = {}) {
     outline.push({ title: `${i + 1}. ${r.report.category ? r.report.category + ': ' : ''}${r.title}`, page: pages.length, y: r.pages[0].h });
     pages.push(...r.pages);
     // meta.reviewSheet: a fillable review sheet after each ECG, for a clinician to tick and comment on
-    if (meta.reviewSheet) pages.push(pdfReviewSheet({ title: r.title, report: r.report, ecgId: r.ecgId, number: i + 1 }));
+    if (meta.reviewSheet) pages.push(pdfReviewSheet({ title:r.title, ecgId:r.ecgId, reference:opts?.reviewReference, number:i+1 }));
   });
   const title = meta.title || `Synthetic ECGs (${items.length})`;
   return pdfAssemble(pages, outline, {
@@ -316,6 +316,8 @@ const PDF_REVIEW_OVERALL = [
   ['Realism compared with a real ECG (1 = clearly artificial, 5 = like a real recording)', [['1', 'r1'], ['2', 'r2'], ['3', 'r3'], ['4', 'r4'], ['5', 'r5']]],
   ['Suitable for teaching?', [['Yes', 'yes'], ['After changes', 'changes'], ['No', 'no']]],
   ['Level', [['Student', 'student'], ['Resident', 'resident'], ['Specialist', 'specialist']]],
+  ['Clinical accuracy (1 = major errors, 5 = accurate)', [['1', 'r1'], ['2', 'r2'], ['3', 'r3'], ['4', 'r4'], ['5', 'r5']], 'accuracy'],
+  ['Decision for this example', [['Approve', 'approved'], ['Request changes', 'changes-requested'], ['Reject', 'rejected']], 'decision'],
 ];
 
 /**
@@ -323,7 +325,7 @@ const PDF_REVIEW_OVERALL = [
  * landscape). The tick boxes and text boxes are PDF form fields, so the sheet can be filled in a PDF
  * reader and sent back, or printed and filled in by hand.
  */
-function pdfReviewSheet({ title, report, ecgId, number }) {
+function pdfReviewSheet({ title, ecgId, reference, number }) {
   const W = PDF_A4.h, H = PDF_A4.w;
   const P = new PdfPage(W, H);
   P.fieldPrefix = `ecg${number || 1}_`; // form field names must be unique in the whole PDF
@@ -333,6 +335,7 @@ function pdfReviewSheet({ title, report, ecgId, number }) {
   // ---- header: what is being reviewed, and who reviews it
   P.text(mx, mx + 8, 'CLINICAL REVIEW SHEET', 'F2', 8, PDF_COL.accent);
   P.text(mx, mx + 24, pdfWrap(title, 'F2', 14, 470)[0], 'F2', 14, PDF_COL.ink);
+  P.text(mx, mx + 37, pdfWrap(`${ecgId} · ${reference || 'Feedback only: source revision untracked'}`, 'F1', 8, 470)[0], 'F1', 8, PDF_COL.muted);
   const fx = right - 300;
   P.text(fx, mx + 10, 'Reviewer (name, title):', 'F1', 7.5, PDF_COL.muted);
   P.textField('reviewer', fx + 86, mx, 214, 14, { size: 9 });
@@ -374,11 +377,11 @@ function pdfReviewSheet({ title, report, ecgId, number }) {
   let oy = ty;
   P.text(ox, oy + 8, 'OVERALL', 'F2', 8, PDF_COL.accent);
   oy += 16;
-  PDF_REVIEW_OVERALL.forEach(([q, opts], qi) => {
+  PDF_REVIEW_OVERALL.forEach(([q, opts, group], qi) => {
     pdfWrap(q, 'F2', 7.6, ow).forEach((ln) => { P.text(ox, oy + 8, ln, 'F2', 7.6, PDF_COL.ink); oy += 11; });
     let x = ox;
     for (const [label, val] of opts) {
-      P.choice(`overall_${qi + 1}`, val, x, oy + 4, BOX);
+      P.choice(group || `overall_${qi + 1}`, val, x, oy + 4, BOX);
       P.text(x + BOX + 4, oy + 11.2, label, 'F1', 7.4, PDF_COL.ink);
       x += BOX + 4 + pdfTextWidth(label, 'F1', 7.4) + 18;
     }
@@ -387,12 +390,15 @@ function pdfReviewSheet({ title, report, ecgId, number }) {
 
   // ---- comments: the rest of the page
   const cy = Math.max(leftBottom, oy) + 12;
-  P.text(mx, cy + 8, 'COMMENTS', 'F2', 8, PDF_COL.accent);
-  P.text(mx + 52, cy + 8, 'What looks wrong or unrealistic, what is missing, and what would make this ECG better for teaching.', 'F1', 7, PDF_COL.muted);
+  P.text(mx, cy + 8, 'REVIEWER FEEDBACK', 'F2', 8, PDF_COL.accent);
+  P.text(mx + 102, cy + 8, 'Describe any missing findings and changes needed for teaching.', 'F1', 7, PDF_COL.muted);
+  P.text(ox, cy + 8, 'KNOWN MODELLING LIMITATIONS', 'F2', 8, PDF_COL.accent);
   const by = cy + 14, bh = H - mx - 14 - by;
-  P.rect(mx, by, right - mx, bh, [1, 1, 1], PDF_COL.box, 0.6);
-  for (let ly = by + 18; ly < by + bh - 4; ly += 18) P.line(mx + 6, ly, right - 6, ly, [0.9, 0.89, 0.87], 0.4);
-  P.textField('comments', mx, by, right - mx, bh, { multiline: true, size: 10, box: false });
+  for (const [name,x,width] of [['comments',mx,tRight-mx],['limitations',ox,ow]]) {
+    P.rect(x, by, width, bh, [1, 1, 1], PDF_COL.box, 0.6);
+    for (let ly = by + 18; ly < by + bh - 4; ly += 18) P.line(x + 6, ly, x + width - 6, ly, [0.9, 0.89, 0.87], 0.4);
+    P.textField(name, x, by, width, bh, { multiline: true, size: 10, box: false });
+  }
 
   P.text(mx, H - mx - 2, 'Not patient data. Fill this sheet in a PDF reader (Adobe Acrobat, Edge, Chrome, Preview) and save, or print it and write by hand.', 'F1', 6.6, PDF_COL.muted);
   return P;

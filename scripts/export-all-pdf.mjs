@@ -7,10 +7,13 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createECG, PRESETS, renderPDFCollection, resolveDisplay } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
+import { fileURLToPath } from 'node:url';
+import { engineRevision, reviewReference, reviewTarget } from './quality/reviews.mjs';
 
 const args = process.argv.slice(2);
 const seedAt = args.indexOf('--seed');
 const review = args.includes('--review');
+const engine = review && engineRevision(fileURLToPath(new URL('../src/',import.meta.url)));
 const seed = seedAt >= 0 ? Number(args[seedAt + 1]) : 7;
 const out = args.find((a, i) => !a.startsWith('--') && (seedAt < 0 || i !== seedAt + 1)) || 'all-ecgs.pdf';
 
@@ -20,7 +23,8 @@ const presets = [...PRESETS].sort((a, b) => order.indexOf(a.category) - order.in
 
 const items = presets.map((p) => {
   const { ecg, spec, preset } = createECG({ preset: p.id, seed });
-  return { ecg, opts:{...resolveDisplay(preset.display),...caseMetadata(preset,spec),spec} };
+  const reference = review ? reviewReference(reviewTarget(preset,engine,seed)) : undefined;
+  return { ecg, opts:{...resolveDisplay(preset.display),...caseMetadata(preset,spec),spec,reviewReference:reference} };
 });
 
 const bytes = renderPDFCollection(items, { title: `ECG library: ${items.length} ECGs`, deflate: (b) => zlib.deflateSync(b, { level: 9 }), reviewSheet: review });

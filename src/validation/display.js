@@ -10,7 +10,7 @@ const displayChoices = {
 };
 const dimensions = ['speed','gain','rowDuration','duration','stripDuration','rowHeight','lineWidth','margin'];
 const switches = ['footer','measurements','trueScale','reviewSheet'];
-const labels = ['title','subtitle','info','filterLabel','category','description','presetId','fileBase'];
+const labels = ['title','subtitle','info','filterLabel','category','description','presetId','fileBase','reviewReference'];
 const displayKeysAllowed = new Set([
   ...Object.keys(displayChoices),...dimensions,...switches,...labels,
   'rhythmLeads','stripLeads','onCell','deflate','generatedAt','pdfBytes','notes',

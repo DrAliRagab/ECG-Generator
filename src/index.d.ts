@@ -209,6 +209,8 @@ export interface RenderOptions {
 }
 
 export interface ReportOptions extends RenderOptions {
+  /** Optional source and case reference printed on a fillable review sheet. */
+  reviewReference?: string;
   /** Print the tracing at 1:1 scale on overlapping A4 pages, then the report. */
   trueScale?: boolean;
   category?: string;
