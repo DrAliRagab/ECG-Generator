@@ -408,6 +408,100 @@ function checkApp(presets) {
   select('normal');
 }
 
+// Each same-origin frame renders the standalone HTML at an exact CSS viewport,
+// even on headless platforms that impose a minimum top-level window size.
+function checkLayout() {
+  const el = selector=>document.querySelector(selector);
+  const check = (pass,msg)=>{ if (!pass) throw Error(`${innerWidth}×${innerHeight}: ${msg}`); };
+  const press = (key,target=document.body,opts={})=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...opts}));
+  const fits = selector=>{
+    const node = el(selector);
+    check(node.scrollWidth<=node.clientWidth+1,`${selector} overflows: ${node.scrollWidth} > ${node.clientWidth}`);
+  };
+  const touch = selector=>{
+    for (const b of document.querySelectorAll(selector)) {
+      const {width,height} = b.getBoundingClientRect();
+      check(width>=44 && height>=44,`${b.id || b.textContent} target ${width}×${height}`);
+    }
+  };
+  const small = innerWidth<=900;
+  fits('html'); fits('header'); fits('.view'); fits('#paperView');
+  const paper = el('#ecg'), svg = paper.innerHTML;
+  check(el('#metrics dd')?.textContent.includes('72'),'initial rate');
+  el('#inspector summary').click();
+  check(!el('#inspector').open,'collapse details');
+  el('#inspector summary').click();
+  el('[aria-controls=eventLog]').click();
+  check(el('#eventLog tbody tr') && el('#metrics').hidden,'event list');
+  el('[aria-controls=findingsView]').click();
+  check(el('#modelFindings').textContent.length>0,'findings');
+  if (small) {
+    touch('#quickBar button,#paperControls button:not([data-launch]),#preset,#mainBar .ibtn:has(.fmt),#openCases');
+    check(paper.scrollWidth>=719,'readable tracing width');
+    el('#mobilePanel').click();
+    check(el('.view').inert && document.activeElement===el('#editorClose'),'drawer focus');
+    el('#editorMode').value='Advanced';
+    el('#editorMode').dispatchEvent(new Event('change'));
+    for (const d of document.querySelectorAll('#panel details')) d.open=true;
+    fits('#panel');
+    touch('#editorClose,#editorMode,#presetSearch,#settingSearch');
+    press('Escape',el('#editorClose'));
+    check(!el('.view').inert && document.activeElement===el('#mobilePanel'),'return drawer focus');
+    el('#mobileLibrary').click();
+    fits('#library'); touch('.star,.caseChoice');
+    el('#closeLibrary').click();
+    for (const b of document.querySelectorAll('#toolsGrid [data-launch]')) {
+      el('#mobileTools').click();
+      fits('#toolsMenu'); touch('#toolsGrid button');
+      b.click();
+      check(el('#training').open && !el('#toolsMenu').open && el('#toolTitle').textContent===b.dataset.launch,b.dataset.launch);
+      fits('#training');
+      el('#closeTool').click();
+      check(!el('#toolBody').childElementCount,'cleanup '+b.dataset.launch);
+    }
+  } else {
+    el('#learnToggle').click();
+    check(!el('#learnTools').hidden,'Learn opens');
+    press('Escape');
+    check(el('#learnTools').hidden,'Learn closes');
+  }
+  press('0');
+  check(paper.scrollWidth<=paper.clientWidth+1,'fit');
+  const gesture = (type,x)=>{
+    const e = new Event(type,{cancelable:true});
+    Object.defineProperty(e,'touches',{value:[{clientX:30,clientY:260},{clientX:x,clientY:260}]});
+    return paper.dispatchEvent(e);
+  };
+  gesture('touchstart',90);
+  check(!gesture('touchmove',150) && el('#zoomValue').textContent==='200%','two-finger zoom');
+  el('#paperView').requestFullscreen=undefined;
+  press('f');
+  check(el('#paperView').classList.contains('expanded') && el('header').inert,'viewport fallback');
+  fits('#paperControls');
+  press('Escape');
+  check(!el('header').inert && paper.innerHTML===svg,'exit without modifying export');
+  press('/');
+  check(document.activeElement===el('#presetSearch'),'preset shortcut');
+  press('f',el('#presetSearch'));
+  check(!el('#paperView').classList.contains('expanded'),'typing guard');
+  press('[');
+  press('?');
+  check(el('#shortcuts').open,'shortcut help');
+  el('#disableKeys').checked=true;
+  el('#closeHelp').click();
+  press('l');
+  check(!el('#library').open,'single key opt out');
+  el('#disableKeys').checked=false;
+  const rate = el('[data-path="rhythm.atrial.rate"]');
+  rate.value='88';
+  rate.dispatchEvent(new Event('input'));
+  el('#btnGen').click();
+  press('z',document.body,{ctrlKey:true});
+  check(paper.innerHTML===svg,'keyboard undo');
+  press('z',document.body,{metaKey:true,shiftKey:true});
+  check(paper.innerHTML!==svg,'keyboard redo');
+}
+
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));
 try {
   const html = readFileSync(new URL('../dist/ecg-generator.html', import.meta.url), 'utf8');
@@ -424,6 +518,31 @@ try {
   assert.equal(run.status, 0, run.stderr);
   assert.ok(/<body[^>]*>ECG_BROWSER_PASS\s*<\/body>/.test(run.stdout), run.stdout.slice(-900));
   console.log('Offline browser checks passed');
+  const sizes = [[320,568],[390,844],[844,390],[901,680],[1440,900]];
+  const frame = html.replace(/<\/body>(?=\s*<\/html>\s*$)/,()=>`<script>
+    try { (${checkLayout})(); parent.done('pass'); }
+    catch (e) { parent.done(e.stack); }
+  </script></body>`);
+  writeFileSync(file,`<!doctype html><body><script>
+    const sizes=${JSON.stringify(sizes)}, results=[];
+    function done(text) {
+      results.push(text);
+      if (results.length===sizes.length) document.body.textContent=results.every(r=>r==='pass')?'LAYOUT_PASS':results.join('\\n');
+    }
+    for (const [width,height] of sizes) {
+      const pane=document.createElement('iframe');
+      pane.width=width; pane.height=height;
+      pane.srcdoc=${JSON.stringify(frame).replaceAll('<','\\u003c')};
+      document.body.append(pane);
+    }
+  </script></body>`);
+  const layout = spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--hide-scrollbars',
+    `--user-data-dir=${join(tmp,'layout')}`,'--dump-dom',pathToFileURL(file).href],
+  {encoding:'utf8',timeout:60000,maxBuffer:12e6});
+  if (layout.error) throw layout.error;
+  assert.equal(layout.status,0,layout.stderr);
+  assert.ok(layout.stdout.includes('<body>LAYOUT_PASS</body>'),layout.stdout.slice(-1800));
+  console.log('Workspace and touch checks passed:',sizes.map(s=>s.join('×')).join(', '));
 } finally {
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }

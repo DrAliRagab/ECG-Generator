@@ -19,6 +19,7 @@ const order = [
   'src/ui-settings.js', 'web/settings.js',
   'src/ui-library.js', 'web/library.js',
   'src/ui-history.js', 'web/history.js',
+  'web/workspace.js',
   'web/app.js',
 ];
 

@@ -14,6 +14,7 @@ import { profileInput } from '../src/phys-profile.js';
 import { setupSettings } from './settings.js';
 import { setupLibrary } from './library.js';
 import { setupHistory } from './history.js';
+import { setupWorkspace } from './workspace.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -196,14 +197,6 @@ function setupPresetSearch() {
   // mousedown (not click) so the choice lands before the input's blur closes the list
   list.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-id]'); if (li) { e.preventDefault(); choose(li.dataset.id); } });
   input.addEventListener('blur', () => setTimeout(close, 120));
-  // "/" focuses the search box from anywhere (unless typing in another field)
-  document.addEventListener('keydown', (e) => {
-    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
-      e.preventDefault();
-      if ($('main').classList.contains('collapsed')) setPanelCollapsed(false);
-      input.focus(); input.select();
-    }
-  });
 }
 
 // ------------------------------------------------------------------ light / dark theme
@@ -237,28 +230,34 @@ function setupThemeToggle() {
 
 // ------------------------------------------------------------------ collapsible side panel
 function setPanelCollapsed(collapsed, remember = true) {
+  const drawer = isPhone() && !collapsed;
+  const release = $('.view').inert;
+  for (const el of $$('header,.view,#quickBar')) el.inert = drawer;
   $('main').classList.toggle('collapsed', collapsed);
+  $('#mobilePanel').setAttribute('aria-expanded',String(drawer));
+  if (drawer) $('#editorClose').focus();
+  else if (release) $(isPhone()?'#mobilePanel':'#btnPanel').focus({preventScroll:true});
   const b = $('#btnPanel');
   b.setAttribute('aria-expanded', String(!collapsed));
   const label = collapsed ? 'Show settings ( [ )' : 'Hide settings ( [ )';
   b.title = label; b.setAttribute('aria-label', label.replace(/ \(.*$/, ''));
-  if (remember && !isPhone()) { try { localStorage.setItem('ecg.panelCollapsed', collapsed ? '1' : '0'); } catch { /* storage unavailable */ } }
+  if (remember && !isPhone()) {
+    state.desktopCollapsed = collapsed;
+    try { localStorage.setItem('ecg.panelCollapsed', collapsed ? '1' : '0'); } catch { /* storage unavailable */ }
+  }
 }
 // On phones and tablets the controls are a drawer over the ECG: closed at start, and closed again after a preset
 // is chosen so the new tracing is in view. The saved open/closed choice is the desktop one only.
 const isPhone = () => !!(window.matchMedia && window.matchMedia('(max-width: 900px)').matches);
 function setupPanelToggle() {
-  let saved = false;
-  try { saved = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
-  setPanelCollapsed(isPhone() || saved, false);
+  state.desktopCollapsed = false;
+  try { state.desktopCollapsed = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
+  setPanelCollapsed(isPhone() || state.desktopCollapsed, false);
   $('#scrim').onclick = () => setPanelCollapsed(true, false);
   $('#editorClose').onclick = () => setPanelCollapsed(true,false);
   $('#btnPanel').onclick = () => setPanelCollapsed(!$('main').classList.contains('collapsed'));
-  // "[" toggles the panel from anywhere (unless typing in a field)
-  document.addEventListener('keydown', (e) => {
-    if (e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
-      e.preventDefault(); setPanelCollapsed(!$('main').classList.contains('collapsed'));
-    }
+  matchMedia('(max-width:900px)').addEventListener('change',()=>{
+    if (!$('#paperView').classList.contains('expanded')) setPanelCollapsed(isPhone() || state.desktopCollapsed,false);
   });
 }
 
@@ -460,7 +459,7 @@ function showAbout(ecg) {
 }
 
 function setExports(enabled) {
-  for (const button of $$('#toolButtons button')) button.disabled = !enabled;
+  for (const button of $$('[data-tool],[data-launch]')) button.disabled = !enabled;
   for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
   const link = $('#btnOpen');
   link.setAttribute('aria-disabled', String(!enabled));
@@ -475,13 +474,13 @@ function invalidate(message) {
   state.lastSvg = '';
   setExports(false);
   $('#about').hidden = true;
+  $('#inspector').hidden = true;
   $('#meta').textContent = message;
 }
 
 function generate() {
   if (state.jsonDirty) return;
   clearTimeout(state.timer);
-  const t = performance.now();
   try {
     const ecg = generateECG(clone(state.spec));
     state.spec.seed ??= ecg.seed;
@@ -493,8 +492,8 @@ function generate() {
     $('#ecg').innerHTML = svg;
     showAbout(ecg);
     setExports(true);
-    const m = ecg.measurements;
-    $('#meta').textContent = `${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} · QRS ${m.qrs ?? '—'} · QT/QTc ${m.qt ?? '—'}/${m.qtc ?? '—'} · axis ${m.qrsAxis ?? '—'}° · ${Math.round(performance.now() - t)} ms`;
+    $('#meta').textContent = '';
+    state.updateWorkspace(ecg,displayOpts());
   } catch (err) {
     invalidate('Error: ' + err.message);
     $('#ecg').replaceChildren();
@@ -670,9 +669,10 @@ function setupTraining() {
     Vectorcardiography: vectorTool, Physiology: physiologyTool, Artefacts: artefactTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
+    button.dataset.tool = name;
     button.textContent = name;
     button.onclick = () => open(name);
-    $('#toolButtons').append(button);
+    $(['Quiz','Monitor','Compare'].includes(name)?'#toolButtons':'#learnTools').append(button);
   }
   $('#closeTool').onclick = close;
   dialog.oncancel = e => { e.preventDefault(); close(); };
@@ -691,6 +691,7 @@ function init() {
   setupThemeToggle();
   buildFoci();
   setupSettings($('#panel'));
+  state.updateWorkspace = setupWorkspace(state,setPanelCollapsed,isPhone);
   $('#panel').addEventListener('input', (event) => {
     if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {
       invalidate('Updating ECG…');
@@ -730,11 +731,6 @@ function init() {
   $('#reviewSheet').onchange = (e) => { try { localStorage.setItem('ecg.reviewSheet', e.target.checked ? '1' : '0'); } catch { /* storage unavailable */ } };
   $('#btnOpen').addEventListener('click', prepareReportLink);
   $('#btnRandom').onclick = surprise;
-  $('#actual').onclick = (e) => {
-    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-    e.currentTarget.setAttribute('aria-pressed', String(on));
-    $('#ecg').classList.toggle('actual', on);
-  };
   // paper style (Light / Grey / Night): independent of the page theme; remembered between visits
   const segBtns = [...document.querySelectorAll('.seg button[data-style]')];
   const setPaperStyle = (style, regen = true) => {
