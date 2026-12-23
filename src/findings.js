@@ -319,6 +319,15 @@ export function describeTracing(ecg) {
     const txt = { 'LA-RA': 'Limb lead reversal: left and right arm electrodes swapped (inverted I, P and QRS; aVR and aVL exchanged)', 'LA-LL': 'Limb lead reversal: left arm and left leg electrodes swapped', 'V1V2-high': 'V1–V2 electrodes placed too high (rSr′ and inverted P in V1–V2)' }[lr] || `Lead misplacement (${lr})`;
     result[result.length - 1].groups.push({ name: 'Recording', items: [txt] });
   }
+  const recording = ecg.spec?.recording;
+  if (recording && result.length) {
+    const {contact,electrode,movement,placement,start=0,end=ecg.duration} = recording;
+    const items = [];
+    if (placement) items.push(`Chest placement: ${placement}`);
+    if (contact) items.push(`${electrode} contact: ${contact} (${start}–${end} s)`);
+    if (movement) items.push(`${movement} artefact (${start}–${end} s)`);
+    if (items.length) result[result.length-1].groups.push({name:'Recording effects',items});
+  }
   const noise = ecg.spec && ecg.spec.noise;
   if (noise && (noise.powerline || noise.motion || noise.tremor || noise.muscle >= 0.03 || noise.baseline >= 0.05) && result.length) {
     const parts = [noise.powerline && 'mains (50/60 Hz) interference', noise.motion && 'motion artefact', noise.tremor && 'tremor artefact',

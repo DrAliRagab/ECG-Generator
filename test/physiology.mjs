@@ -7,6 +7,88 @@ import { ageProfiles, orientComponents } from '../src/phys-profile.js';
 const recording = (id, extras = {}) => generateECG({ ...getPreset(id).spec, seed: 7, ...extras }, { includeVector:true });
 const visible = e => e.beats.filter(b => b.t >= 0 && b.t < e.duration);
 const summary = e => JSON.stringify(describeTracing(e));
+const recorded = (recording,extras={}) => generateECG({seed:7,noise:false,fs:250,duration:5,recording,...extras},{includeVector:true});
+
+function checkLimbs(e) {
+  const {I,II,III,aVR,aVL,aVF} = e.leads;
+  for (let i=0;i<I.length;i++) {
+    assert.ok(Math.abs(II[i]-I[i]-III[i])<1e-6);
+    assert.ok(Math.abs(aVR[i]+aVL[i]+aVF[i])<1e-6);
+  }
+}
+
+test('all ten electrode faults start and recover on time with the expected channel dependencies', () => {
+  const clean = recorded({});
+  assert.deepEqual(clean.leads,recorded(undefined).leads);
+  for (const electrode of ['RA','LA','LL','RL',...LEADS.slice(6)]) {
+    for (const contact of ['disconnected','intermittent','pop']) {
+      const settings = {contact,electrode,start:1,end:3};
+      const e = recorded(settings);
+      assert.deepEqual(e.measurements,clean.measurements);
+      assert.deepEqual(e.vector.xyz,clean.vector.xyz);
+      assert.match(summary(e),new RegExp(`${electrode} contact: ${contact}`));
+      if (electrode!=='RL') checkLimbs(e);
+      for (const l of LEADS) {
+        const a = e.leads[l], b = clean.leads[l];
+        const unaffected = electrode.startsWith('V') ? l!==electrode : l===({RA:'III',LA:'II',LL:'I'})[electrode];
+        if (unaffected) { assert.deepEqual(a,b); continue; }
+        assert.deepEqual(a.slice(0,250),b.slice(0,250));
+        assert.notEqual(a[250],b[250]);
+        assert.deepEqual(a.slice(750),b.slice(750));
+        if (contact==='intermittent') {
+          assert.deepEqual(a.slice(400,640),b.slice(400,640));
+          assert.notEqual(a[700],b[700]);
+        }
+        if (contact==='pop') assert.ok(Math.abs(a[500]-b[500])<.03);
+      }
+    }
+  }
+  const pop = recorded({contact:'pop',electrode:'RA'});
+  assert.ok(Math.abs(pop.leads.V1[0]-clean.leads.V1[0]+2.6/3)<1e-6);
+});
+
+test('CPR, transport and tremor preserve rhythm, limb identities, seed repeatability and bounds', () => {
+  const clean = recorded({});
+  for (const movement of ['CPR','transport','Parkinsonian tremor']) {
+    const e = recorded({movement});
+    assert.deepEqual(e.leads,recorded({movement}).leads);
+    assert.deepEqual(e.sim,clean.sim);
+    assert.ok(summary(e).includes(movement));
+    checkLimbs(e);
+    for (const l of LEADS) assert.ok(e.leads[l].every(v=>Math.abs(v)<5));
+    const delta = e.leads.II.map((v,i)=>v-clean.leads.II[i]);
+    const crossings = delta.filter((v,i)=>i && v>=0 && delta[i-1]<0).length;
+    if (movement==='CPR') assert.ok(crossings>=8 && crossings<=10);
+    if (movement==='Parkinsonian tremor') assert.ok(crossings>=24 && crossings<=26);
+    if (movement==='transport') assert.ok(Math.max(...delta)>.8);
+  }
+  const fault = {contact:'disconnected',electrode:'V2',movement:'transport'};
+  assert.notDeepEqual(recorded(fault).leads.V2,recorded(fault,{seed:8}).leads.V2);
+});
+
+test('existing chest channels can be swapped or shifted without changing the limb or dipole signals', () => {
+  const clean = recorded({});
+  for (const placement of ['V3-V4 swap','V5-V6 swap','V4 too lateral','V5 too medial']) {
+    const e = recorded({placement});
+    assert.ok(summary(e).includes(placement));
+    assert.deepEqual(e.vector.xyz,clean.vector.xyz);
+    assert.deepEqual(e.leads.I,clean.leads.I);
+    const l = placement.slice(0,2);
+    assert.notDeepEqual(e.leads[l],clean.leads[l]);
+    if (placement.includes('swap')) assert.deepEqual(e.leads[l],clean.leads[placement.slice(3,5)]);
+    for (let i=0;i<1250;i++) {
+      const s = vectorSample(e,i,l);
+      assert.ok(Math.abs(s.projected-s.recorded)<1e-6);
+    }
+  }
+});
+
+test('incomplete faults, invalid timing, unknown settings and extra electrodes fail explicitly', () => {
+  for (const recording of [{contact:'pop'},{electrode:'RA'},{contact:'pop',electrode:'V7'},{start:1},{end:2},
+    {movement:'CPR',start:2,end:1},{movement:'CPR',end:11},{movement:'CPR',start:10},{gainTypo:1}]) {
+    assert.throws(()=>checkSpec({recording}),/recording|electrode|interval|Timing/);
+  }
+});
 
 test('QT adaptation follows rate transitions; intermittent conduction changes timing and morphology', () => {
   const segments = [60,120].map(rate => ({duration:5,rhythm:{atrial:{rate}}}));

@@ -7,6 +7,7 @@
 import { DEFAULT_HEART, TERRITORIES, FOCI } from './morphology.js';
 import { DEFAULT_RHYTHM } from './rhythm.js';
 import { checkedSettings, physiologyFields } from './phys-profile.js';
+import { validateRecording } from './phys-recording.js';
 
 const SPEC_CONDITION_KEYS = [
   'alternans', 'apicalHCM', 'arvc', 'brugada', 'bundgaard', 'crochetage', 'deWinter', 'dextroAxis', 'dextrocardia',
@@ -42,7 +43,7 @@ const SPEC_QT_FORMULAS = ['bazett', 'fridericia', 'framingham', 'hodges'];
 const SPEC_P_MORPH = ['normal', 'pulmonale', 'mitrale'];
 const SPEC_REVERSALS = ['none', 'LA-RA', 'LA-LL', 'RA-LL', 'V1-V2', 'precordial-reversed', 'V1V2-high'];
 const SPEC_NOISE_KEYS = ['baseline', 'baselineFreq', 'muscle', 'powerline', 'powerlineFreq', 'motion', 'tremor', 'tremorFreq'];
-const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs', 'physiology'];
+const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs', 'physiology', 'recording'];
 const SPEC_SEGMENT_KEYS = ['rhythm', 'heart', 'duration'];
 const SPEC_AV_EXTRA_KEYS = ['ashman'];
 
@@ -196,6 +197,7 @@ export function checkSpec(spec = {}) {
   if (out.physiology?.blockSide && !out.physiology.blockRate) throw new Error('Set physiology.blockRate to enable rate-dependent block');
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
+  if (out.recording !== undefined) out.recording = validateRecording(out.recording,out.duration ?? 10);
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');
   out.heart = specCheckHeart(out.heart, '');
   out.rhythm = specCheckRhythm(out.rhythm, '');

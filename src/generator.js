@@ -9,6 +9,7 @@ import { checkSpec } from './validate.js';
 import { renderPlaced, project } from './synth.js';
 import { addContinuous, addSpikes, addArtifacts } from './continuous.js';
 import { profileInput, orientComponents, dynamicHeart } from './phys-profile.js';
+import { chestPlacement, disturbRecording } from './phys-recording.js';
 
 export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
@@ -117,12 +118,16 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
   addSpikes(leads, sim.spikes, { fs, t0, projection, pacing: (i) => segRhythm(i).pacing });
   const noise = spec.noise === false ? null : { ...DEFAULT_NOISE, ...(spec.noise || {}) };
   addArtifacts(leads, noise, { fs, t0, rng });
+  if (spec.recording) {
+    leads = chestPlacement(leads,spec.recording.placement);
+    disturbRecording(leads,spec.recording,fs,seed);
+  }
   leads = applyLeadReversal(leads, spec.leadReversal);
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
   if (includeVector) {
-    ecg.vector = { xyz: vcg, projection: applyLeadReversal(projection, spec.leadReversal) };
+    ecg.vector = { xyz: vcg, projection: applyLeadReversal(chestPlacement(projection,spec.recording?.placement), spec.leadReversal) };
   }
   return ecg;
 }

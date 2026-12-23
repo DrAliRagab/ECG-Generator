@@ -297,6 +297,17 @@ function checkApp(presets) {
   check(el('#settingsInfo').textContent.includes('Neonate') && el('#settingsStatus').textContent.includes('PR 90'), 'age preview');
   el('#applySettings').click();
   check(JSON.parse(el('#json').value).physiology.age === 'neonatal' && title() === 'Custom ECG','applied age');
+  tool('Artefacts');
+  change('#param-contact','intermittent');
+  el('#previewSettings').click();
+  check(el('#applySettings').disabled && el('#settingsStatus').textContent.includes('electrode'),'contact requires electrode');
+  change('#param-electrode','V4');
+  change('#param-start',1);
+  el('#previewSettings').click();
+  check(el('#settingsPaper svg') && !el('#applySettings').disabled,'electrode fault preview');
+  el('#applySettings').click();
+  const applied = JSON.parse(el('#json').value);
+  check(applied.recording.electrode === 'V4' && applied.physiology.age === 'neonatal','combined settings');
   select('normal');
 }
 

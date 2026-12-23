@@ -39,3 +39,14 @@ Use **Physiology** to preview the first 30 ventricular events. The main measurem
 | `trackingLimit`, `pacingSite` | DDD skips requests that would track faster than 60–220 bpm (selected ceiling). Choose `RV-apex`, `RVOT` or `LV-apex` for ventricular pacing. Intrinsic activations can exceed the ceiling. |
 
 `rhythm.pacing.senseFailure` is the probability of missing an intrinsic ventricular activation in VVI or DDD mode. Failed DDD capture leaves pending intrinsic conduction intact. Pacing timing, fusion mixtures and conduction thresholds are simplified; they do not predict a particular device or patient response.
+
+## Electrodes and movement
+
+Example: `{ "seed": 7, "noise": false, "recording": { "contact": "intermittent", "electrode": "RA", "start": 2, "end": 8, "movement": "transport" } }`.
+
+**Artefacts** adds effects independently of the ordinary `noise` controls. Start is inclusive and end exclusive, in seconds. Both default to the limits of the strip. Select one fault and one electrode per recording. The physiological events and model measurements remain intact.
+
+- `contact`: `disconnected` substitutes a floating, noisy voltage, `intermittent` loses contact for 0.55 s every 1.6 s, and `pop` adds a transient with 0.22 s decay time. These are examples of possible monitor behaviour.
+- `electrode`: RA, LA and LL changes propagate through the limb differences and chest reference. A V1–V6 fault affects that channel. RL reference loss adds residual common-mode interference to all channels, so limb identities can fail.
+- `movement`: `CPR` adds a non-sinusoidal disturbance at about 110 compressions/min, `transport` combines slow shifts, vibration and jolts, and `Parkinsonian tremor` adds an asymmetric, modulated 5 Hz limb disturbance. The appearance cannot establish a cause in a real tracing.
+- `placement` affects the full recording: `V3-V4 swap`, `V5-V6 swap`, `V4 too lateral` or `V5 too medial`. Displacement mixes 65% of the adjacent channel. These changes precede contact faults and cable reversals. The vector display uses the corresponding mixed or exchanged projection.

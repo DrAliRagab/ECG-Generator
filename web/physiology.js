@@ -1,4 +1,5 @@
-import { generateECG, buildReport } from '../src/index.js';
+import { generateECG, buildReport, LEADS } from '../src/index.js';
+import { recordingFields } from '../src/phys-recording.js';
 import { physiologyFields, ageProfiles } from '../src/phys-profile.js';
 import { toolPaper, toolText } from './tools.js';
 
@@ -10,7 +11,7 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
     `<label>${label}${Array.isArray(min) ? `<select id="param-${key}"><option value="">Default</option>${min.map(s =>
       `<option value="${s}">${ageProfiles[s]?.label || s}</option>`).join('')}</select>` :
     `<input id="param-${key}" type="number" min="${min}" max="${max}" step="${step || 'any'}" placeholder="${min} to ${max}">`}</label>`).join('')}</div>
-    <div class="toolrow"><label><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
+    <div class="toolrow"><label ${group === 'recording' ? 'hidden' : ''}><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
     <button id="previewSettings">Preview</button><button id="applySettings" class="primary">Apply to generator</button>
     <button id="resetSettings">Clear settings</button></div>
     <output id="settingsStatus" role="status"></output><div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
@@ -41,7 +42,15 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
       result = generateECG({ ...spec, seed:ecg.seed });
       const m = result.measurements;
       get('settingsStatus').textContent = `Model: ${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} ms · QRS ${m.qrs ?? '—'} ms · QTc ${m.qtc ?? '—'} ms · QRS axis ${m.qrsAxis ?? '—'}°`;
-      toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
+      if (group === 'recording') {
+        const start = Math.max(0,Math.min(result.duration-10,(settings.start || 0)-1));
+        const offset = Math.floor(start*result.fs);
+        const leads = Object.fromEntries(LEADS.map(l => [l,result.leads[l].subarray(offset)]));
+        get('settingsStatus').textContent += ` · Preview from ${start.toFixed(2)} s`;
+        toolPaper(get('settingsPaper'),{...result,leads},{layout:'strip',stripLeads:LEADS,duration:Math.min(10,result.duration)});
+      } else {
+        toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
+      }
       if (settings.age) {
         const [table,note] = buildReport(result).sections.find(s => s.heading === 'Measurements').blocks;
         get('settingsInfo').innerHTML = `<p>${toolText(note.text)}</p><table>${[table.head,...table.rows].map(row =>
@@ -74,4 +83,9 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
 export function physiologyTool(ctx) {
   settingsTool(ctx,'physiology',physiologyFields,
     'Explicit case settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Try rate block with sinus arrhythmia, fusion share with Fusion beats, or tracking limits with DDD pacing. Pacing and fusion controls require matching events. Ischaemia changes over the full recording. Preview shows up to 10 seconds.');
+}
+
+export function artefactTool(ctx) {
+  settingsTool(ctx,'recording',recordingFields,
+    'Choose a fault and its electrode, movement, or a chest placement error. Start and end apply to contact and movement only. Blank times use the entire recording. Model measurements describe the underlying heart. Preview shows up to 10 seconds.');
 }

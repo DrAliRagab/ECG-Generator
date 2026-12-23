@@ -8,6 +8,13 @@ export type PaperStyle = 'light' | 'grey' | 'night';
 
 /** An ECG description: heart model, rhythm, optional segments, noise and lead reversal. See docs/API.md. */
 export interface ECGSpec {
+  recording?: {
+    contact?: 'disconnected' | 'intermittent' | 'pop';
+    electrode?: 'RA' | 'LA' | 'LL' | 'RL' | 'V1' | 'V2' | 'V3' | 'V4' | 'V5' | 'V6';
+    movement?: 'CPR' | 'transport' | 'Parkinsonian tremor';
+    start?: number; end?: number;
+    placement?: 'V3-V4 swap' | 'V5-V6 swap' | 'V4 too lateral' | 'V5 too medial';
+  };
   physiology?: {
     age?: 'neonatal' | 'infant' | 'child' | 'adolescent';
     habitus?: 'slender' | 'broad';

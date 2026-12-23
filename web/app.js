@@ -9,7 +9,7 @@ import { timelineTool } from './timeline.js';
 import { explainTool } from './explain.js';
 import { compareTool } from './compare.js';
 import { vectorTool } from './vector.js';
-import { physiologyTool } from './physiology.js';
+import { physiologyTool, artefactTool } from './physiology.js';
 import { profileInput } from '../src/phys-profile.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -652,7 +652,8 @@ function setupTraining() {
     specToUi();
     generate();
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool, Vectorcardiography: vectorTool, Physiology: physiologyTool };
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool,
+    Vectorcardiography: vectorTool, Physiology: physiologyTool, Artefacts: artefactTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

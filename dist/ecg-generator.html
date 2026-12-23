@@ -1558,6 +1558,105 @@ function orientComponents(components, settings, phase) {
   for (const c of components) if (c.v) c.v = scale(rotHorizontal(rotFrontal(c.v,turn),tilt),gain);
 }
 
+// ---- src/phys-recording.js
+
+
+
+
+const chest = LEADS.slice(6);
+const recordingFields = {
+  contact: ['Contact fault', ['disconnected','intermittent','pop']],
+  electrode: ['Electrode', ['RA','LA','LL','RL',...chest]],
+  movement: ['Movement', ['CPR','transport','Parkinsonian tremor']],
+  start: ['Fault / movement start (s)',0,600],
+  end: ['Fault / movement end (s)',0,600],
+  placement: ['Chest placement', ['V3-V4 swap','V5-V6 swap','V4 too lateral','V5 too medial']],
+};
+
+function validateRecording(value, duration) {
+  const r = checkedSettings('recording',value,recordingFields);
+  if (!!r.contact !== !!r.electrode) throw new Error('Choose both a contact fault and an electrode');
+  if ((r.start != null || r.end != null) && !r.contact && !r.movement) throw new Error('Timing requires a contact fault or movement');
+  if ((r.start ?? 0) >= (r.end ?? duration) || r.end > duration) throw new Error(`Recording interval must start before its end and fit within ${duration} s`);
+  return r;
+}
+
+// Same mapping on the measured channels and the ideal projection matrix.
+function chestPlacement(input, placement) {
+  if (!placement) return input;
+  const output = { ...input };
+  if (placement.endsWith('swap')) {
+    const [a,b] = placement.slice(0,5).split('-');
+    output[a] = input[b];
+    output[b] = input[a];
+  } else {
+    const a = placement.slice(0,2), b = a === 'V4' ? 'V5' : 'V4';
+    output[a] = input[a].map((x,i) => .35*x + .65*input[b][i]);
+  }
+  return output;
+}
+
+// Add the disturbance to one electrode before differencing. Limb changes
+// also move the Wilson central terminal used by all six chest channels.
+function limbDelta(leads, i, ra, la, ll) {
+  leads.I[i] += la-ra;
+  leads.II[i] += ll-ra;
+  leads.III[i] += ll-la;
+  leads.aVR[i] += ra-(la+ll)/2;
+  leads.aVL[i] += la-(ra+ll)/2;
+  leads.aVF[i] += ll-(ra+la)/2;
+  const reference = (ra+la+ll)/3;
+  for (const l of chest) leads[l][i] -= reference;
+}
+
+function contactFault(leads,i,t,electrode,mode,rng) {
+  if (mode === 'intermittent' && t % 1.6 >= .55) return;
+  const pop = mode === 'pop';
+  const offset = pop ? 2.6*Math.exp(-t/.22)
+    : 1.1 + .35*Math.sin(2*Math.PI*.7*t) + .24*(2*rng()-1);
+  if (electrode === 'RL') {
+    // Loss of the driven reference increases residual common-mode pickup.
+    const pickup = pop ? offset : .45*Math.cos(2*Math.PI*50*t) + .15*offset;
+    for (const lead of LEADS) leads[lead][i] += pickup;
+  } else if (chest.includes(electrode)) {
+    leads[electrode][i] = pop ? leads[electrode][i]+offset : offset;
+  } else {
+    // Estimate the missing electrode's potential relative to the old terminal.
+    const ra = -(leads.I[i]+leads.II[i])/3;
+    const previous = ra + (electrode === 'RA' ? 0 : leads[electrode === 'LA' ? 'I' : 'II'][i]);
+    const delta = pop ? offset : offset-previous;
+    limbDelta(leads,i,electrode==='RA'?delta:0,electrode==='LA'?delta:0,electrode==='LL'?delta:0);
+  }
+}
+
+function disturbRecording(leads,r,fs,seed) {
+  if (!r.contact && !r.movement) return;
+  const rng = makeRng(seed ^ 0x657), motion = makeRng(seed ^ 0x127);
+  const start = Math.ceil((r.start ?? 0)*fs);
+  const end = r.end == null ? leads.I.length : Math.min(leads.I.length,Math.ceil(r.end*fs));
+  const phase = motion()*2*Math.PI;
+  for (let i=start;i<end;i++) {
+    const t = (i-start)/fs, a = t*2*Math.PI;
+    if (r.movement === 'Parkinsonian tremor') {
+      const env = .28 + .16*Math.sin(.27*a+phase);
+      const v = env*Math.sin(5*a + .3*Math.sin(.6*a) + phase);
+      limbDelta(leads,i,v,.12*v,0);
+    } else if (r.movement) {
+      let v;
+      if (r.movement === 'CPR') {
+        const cycle = a*110/60 + .07*Math.sin(.34*a);
+        v = .85*Math.sin(cycle) + .36*Math.sin(2*cycle-.6) + .11*Math.sin(3*cycle);
+      } else {
+        const bump = Math.exp(-(((t%2.3)-.7)**2)/.012);
+        v = .4*Math.sin(.51*a+phase) + .09*Math.sin(11*a) + bump*(.9+.4*motion());
+      }
+      limbDelta(leads,i,-.3*v,.18*v,.65*v);
+      for (const [k,l] of chest.entries()) leads[l][i] += (1.2-.14*k)*v;
+    }
+    if (r.contact) contactFault(leads,i,t,r.electrode,r.contact,rng);
+  }
+}
+
 // ---- src/rhythm.js
 // Rhythm & conduction simulator.
 //
@@ -2269,6 +2368,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
 
 
 
+
 const SPEC_CONDITION_KEYS = [
   'alternans', 'apicalHCM', 'arvc', 'brugada', 'bundgaard', 'crochetage', 'deWinter', 'dextroAxis', 'dextrocardia',
   'diffuseIschemia', 'digoxin', 'earlyRepolarization', 'epsilon', 'hypercalcemia', 'hyperkalemia', 'hypocalcemia',
@@ -2303,7 +2403,7 @@ const SPEC_QT_FORMULAS = ['bazett', 'fridericia', 'framingham', 'hodges'];
 const SPEC_P_MORPH = ['normal', 'pulmonale', 'mitrale'];
 const SPEC_REVERSALS = ['none', 'LA-RA', 'LA-LL', 'RA-LL', 'V1-V2', 'precordial-reversed', 'V1V2-high'];
 const SPEC_NOISE_KEYS = ['baseline', 'baselineFreq', 'muscle', 'powerline', 'powerlineFreq', 'motion', 'tremor', 'tremorFreq'];
-const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs', 'physiology'];
+const SPEC_TOP_KEYS = ['rhythm', 'heart', 'segments', 'noise', 'leadReversal', 'duration', 'seed', 'fs', 'physiology', 'recording'];
 const SPEC_SEGMENT_KEYS = ['rhythm', 'heart', 'duration'];
 const SPEC_AV_EXTRA_KEYS = ['ashman'];
 
@@ -2457,6 +2557,7 @@ function checkSpec(spec = {}) {
   if (out.physiology?.blockSide && !out.physiology.blockRate) throw new Error('Set physiology.blockRate to enable rate-dependent block');
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
+  if (out.recording !== undefined) out.recording = validateRecording(out.recording,out.duration ?? 10);
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');
   out.heart = specCheckHeart(out.heart, '');
   out.rhythm = specCheckRhythm(out.rhythm, '');
@@ -2833,6 +2934,7 @@ function addArtifacts(leads, noise, { fs, t0, rng }) {
 
 
 
+
 const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
 function generateECG(spec = {}, { includeVector = false } = {}) {
@@ -2940,12 +3042,16 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
   addSpikes(leads, sim.spikes, { fs, t0, projection, pacing: (i) => segRhythm(i).pacing });
   const noise = spec.noise === false ? null : { ...DEFAULT_NOISE, ...(spec.noise || {}) };
   addArtifacts(leads, noise, { fs, t0, rng });
+  if (spec.recording) {
+    leads = chestPlacement(leads,spec.recording.placement);
+    disturbRecording(leads,spec.recording,fs,seed);
+  }
   leads = applyLeadReversal(leads, spec.leadReversal);
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
   if (includeVector) {
-    ecg.vector = { xyz: vcg, projection: applyLeadReversal(projection, spec.leadReversal) };
+    ecg.vector = { xyz: vcg, projection: applyLeadReversal(chestPlacement(projection,spec.recording?.placement), spec.leadReversal) };
   }
   return ecg;
 }
@@ -3948,6 +4054,15 @@ function describeTracing(ecg) {
   if (lr && lr !== 'none' && result.length) {
     const txt = { 'LA-RA': 'Limb lead reversal: left and right arm electrodes swapped (inverted I, P and QRS; aVR and aVL exchanged)', 'LA-LL': 'Limb lead reversal: left arm and left leg electrodes swapped', 'V1V2-high': 'V1–V2 electrodes placed too high (rSr′ and inverted P in V1–V2)' }[lr] || `Lead misplacement (${lr})`;
     result[result.length - 1].groups.push({ name: 'Recording', items: [txt] });
+  }
+  const recording = ecg.spec?.recording;
+  if (recording && result.length) {
+    const {contact,electrode,movement,placement,start=0,end=ecg.duration} = recording;
+    const items = [];
+    if (placement) items.push(`Chest placement: ${placement}`);
+    if (contact) items.push(`${electrode} contact: ${contact} (${start}–${end} s)`);
+    if (movement) items.push(`${movement} artefact (${start}–${end} s)`);
+    if (items.length) result[result.length-1].groups.push({name:'Recording effects',items});
   }
   const noise = ecg.spec && ecg.spec.noise;
   if (noise && (noise.powerline || noise.motion || noise.tremor || noise.muscle >= 0.03 || noise.baseline >= 0.05) && result.length) {
@@ -6814,6 +6929,7 @@ function vectorTool({ root, ecg: original }) {
 
 
 
+
 // Shared preview workflow: never replace the main tracing before explicit Apply.
 function settingsTool({root,ecg,applySpec}, group, fields, help) {
   const get = id => root.querySelector('#' + id);
@@ -6822,7 +6938,7 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
     `<label>${label}${Array.isArray(min) ? `<select id="param-${key}"><option value="">Default</option>${min.map(s =>
       `<option value="${s}">${ageProfiles[s]?.label || s}</option>`).join('')}</select>` :
     `<input id="param-${key}" type="number" min="${min}" max="${max}" step="${step || 'any'}" placeholder="${min} to ${max}">`}</label>`).join('')}</div>
-    <div class="toolrow"><label><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
+    <div class="toolrow"><label ${group === 'recording' ? 'hidden' : ''}><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
     <button id="previewSettings">Preview</button><button id="applySettings" class="primary">Apply to generator</button>
     <button id="resetSettings">Clear settings</button></div>
     <output id="settingsStatus" role="status"></output><div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
@@ -6853,7 +6969,15 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
       result = generateECG({ ...spec, seed:ecg.seed });
       const m = result.measurements;
       get('settingsStatus').textContent = `Model: ${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} ms · QRS ${m.qrs ?? '—'} ms · QTc ${m.qtc ?? '—'} ms · QRS axis ${m.qrsAxis ?? '—'}°`;
-      toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
+      if (group === 'recording') {
+        const start = Math.max(0,Math.min(result.duration-10,(settings.start || 0)-1));
+        const offset = Math.floor(start*result.fs);
+        const leads = Object.fromEntries(LEADS.map(l => [l,result.leads[l].subarray(offset)]));
+        get('settingsStatus').textContent += ` · Preview from ${start.toFixed(2)} s`;
+        toolPaper(get('settingsPaper'),{...result,leads},{layout:'strip',stripLeads:LEADS,duration:Math.min(10,result.duration)});
+      } else {
+        toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
+      }
       if (settings.age) {
         const [table,note] = buildReport(result).sections.find(s => s.heading === 'Measurements').blocks;
         get('settingsInfo').innerHTML = `<p>${toolText(note.text)}</p><table>${[table.head,...table.rows].map(row =>
@@ -6886,6 +7010,11 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
 function physiologyTool(ctx) {
   settingsTool(ctx,'physiology',physiologyFields,
     'Explicit case settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Try rate block with sinus arrhythmia, fusion share with Fusion beats, or tracking limits with DDD pacing. Pacing and fusion controls require matching events. Ischaemia changes over the full recording. Preview shows up to 10 seconds.');
+}
+
+function artefactTool(ctx) {
+  settingsTool(ctx,'recording',recordingFields,
+    'Choose a fault and its electrode, movement, or a chest placement error. Start and end apply to contact and movement only. Blank times use the entire recording. Model measurements describe the underlying heart. Preview shows up to 10 seconds.');
 }
 
 // ---- web/app.js
@@ -7541,7 +7670,8 @@ function setupTraining() {
     specToUi();
     generate();
   }
-  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool, Vectorcardiography: vectorTool, Physiology: physiologyTool };
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool,
+    Vectorcardiography: vectorTool, Physiology: physiologyTool, Artefacts: artefactTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;
