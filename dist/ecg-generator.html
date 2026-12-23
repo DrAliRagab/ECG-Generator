@@ -71,7 +71,7 @@
   .toolrow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
   .toolrow[hidden] { display:none }
   #training { width:min(96vw,1500px); max-width:none; max-height:95dvh; padding:0 16px 16px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--ink); }
-  #training::backdrop { background:#10131bcc }
+  #training::backdrop { background:#181a20 }
   #training h2 { font-size:17px; margin:0 auto 0 0 }
   #training .toolhead { position:sticky; top:0; background:var(--bg); padding:10px 0; margin:0; border-bottom:1px solid var(--line); z-index:2 }
   #training label { display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap }
@@ -5528,7 +5528,249 @@ function measureTool({ root, ecg, display, download }) {
   get('march').onchange = get('model').onchange = rr.oninput = get('correctionMethod').onchange = draw;
 }
 
+// ---- src/training-quiz.js
+
+
+
+// Each entry gives a preset and acceptable short answers, separated by |.
+const quizBank = {
+  Rhythm: {
+    normal: 'Sinus rhythm|NSR|Normal sinus rhythm', af: 'Atrial fibrillation|AF|AFib',
+    'flutter-2to1': 'Atrial flutter|Flutter', vt: 'Ventricular tachycardia|VT',
+    junctional: 'Junctional rhythm|Junctional', mat: 'Multifocal atrial tachycardia|MAT',
+  },
+  Diagnosis: {
+    wpw: 'Wolff-Parkinson-White|WPW', pericarditis: 'Pericarditis|Acute pericarditis',
+    lvh: 'Left ventricular hypertrophy|LVH', lqts: 'Long QT syndrome|LQTS|Long QT',
+    brugada1: 'Brugada type 1|Type 1 Brugada', 'old-inferior': 'Old inferior MI|Prior inferior infarction',
+  },
+  Rate: ['normal', 'sinus-tachy', 'sinus-brady', 'avb1', 'af', 'flutter-variable'],
+  Intervals: ['normal', 'avb1', 'rbbb', 'lbbb', 'lqts', 'short-qt'],
+  Axis: ['normal', 'lad', 'rad', 'axis-extreme', 'lafb', 'lpfb'],
+  'MI territory': {
+    'stemi-inferior': 'Inferior', 'stemi-anterior': 'Anterior', 'stemi-lateral': 'Lateral',
+    'stemi-anteroseptal': 'Anteroseptal', 'stemi-posterior': 'Posterior', 'stemi-inferoposterior': 'Inferoposterior',
+  },
+  Conduction: {
+    avb1: 'First-degree AV block|AVB1|1st degree AV block', rbbb: 'Right bundle branch block|RBBB',
+    lbbb: 'Left bundle branch block|LBBB', wenckebach: 'Mobitz I|Wenckebach|Mobitz 1',
+    mobitz2: 'Mobitz II|Mobitz 2', 'chb-narrow': 'Complete heart block|CHB|Complete AV block',
+  },
+  Electrolytes: {
+    'hyperk-moderate': 'Hyperkalaemia|Hyperkalemia', hypok: 'Hypokalaemia|Hypokalemia',
+    hyperca: 'Hypercalcaemia|Hypercalcemia', hypoca: 'Hypocalcaemia|Hypocalcemia',
+  },
+  'Look-alikes': {
+    'early-repol': 'Early repolarisation|Early repolarization', pericarditis: 'Pericarditis',
+    'stemi-anterior': 'Anterior STEMI', 'stemi-lateral': 'Lateral STEMI', brugada1: 'Brugada type 1', brugada2: 'Brugada type 2',
+  },
+  'Full interpretation': ['normal', 'avb1', 'rbbb', 'lbbb', 'wpw', 'lqts'],
+};
+const quizTopics = Object.keys(quizBank);
+const quizShuffle = (items, random) => {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+function quizDeck(topic, advanced, count, history, now, random = Math.random) {
+  const cards = [];
+  for (const name of topic === 'Mixed' ? quizTopics : [topic]) {
+    const bank = quizBank[name];
+    const ids = Array.isArray(bank) ? bank : Object.keys(bank);
+    for (const id of ids.slice(0, advanced ? ids.length : 4)) cards.push({ topic: name, id, key: `${name}:${id}` });
+  }
+  // Overdue reviews first, unseen cards next, then future reviews.
+  const priority = c => (history[c.key]?.due ?? now) - now;
+  const deck = [];
+  while (deck.length < count) deck.push(...quizShuffle(cards, random).sort((a, b) => priority(a) - priority(b)));
+  return deck.slice(0, count).map(card => ({ ...card, seed: Math.floor(random() * 1e9) }));
+}
+
+function quizAxis(value) {
+  if (value < -90) return 'Extreme';
+  if (value < -30) return 'Left';
+  return value > 90 ? 'Right' : 'Normal';
+}
+
+function quizQuestion(card, advanced, random = Math.random) {
+  const { topic, id, seed } = card;
+  const preset = getPreset(id);
+  const ecg = generateECG({ ...preset.spec, seed });
+  const m = ecg.measurements, fields = [];
+  function choice(prompt, accepted, options) {
+    const answers = accepted.split('|');
+    const others = options.filter(s => s !== answers[0]);
+    const distractors = quizShuffle(others, random).slice(0, advanced ? 4 : 2);
+    fields.push({ prompt, answers, options: quizShuffle([answers[0], ...distractors], random) });
+  }
+  function numeric(prompt, value, tolerance) {
+    const step = 2 * tolerance + 5;
+    choice(`${prompt} (±${tolerance})`, String(value), [-2,-1,1,2,3,4].map(i => value + i * step).filter(n => n > 0).map(String));
+    fields.at(-1).tolerance = tolerance;
+  }
+  const full = topic === 'Full interpretation';
+  if (full || topic === 'Rate') numeric('Mean ventricular rate, bpm', m.ventricularRate, advanced ? 5 : 10);
+  if (full || topic === 'Intervals') {
+    const keys = ['pr', 'qrs', 'qt'];
+    for (const key of full ? keys : [keys[seed % 3]]) numeric(`${key.toUpperCase()}, ms`, m[key], advanced ? 10 : 20);
+  }
+  if (full || topic === 'Axis') choice('QRS axis group', quizAxis(m.qrsAxis), ['Normal','Left','Right','Extreme']);
+  if (full) {
+    choice('Underlying rhythm', 'Sinus rhythm|Sinus|NSR', ['Atrial flutter', 'Junctional rhythm', 'Atrial fibrillation', 'Ventricular tachycardia']);
+    const labels = { normal: 'Normal ECG|Normal|NSR', ...quizBank.Conduction, ...quizBank.Diagnosis };
+    choice('Principal finding', labels[id], quizBank[topic].map(k => labels[k].split('|')[0]));
+  } else if (!Array.isArray(quizBank[topic])) {
+    const bank = quizBank[topic];
+    choice(`Identify: ${topic}`, bank[id], Object.values(bank).map(s => s.split('|')[0]));
+  }
+  return { card, fields, ecg, explanation: preset.summary || preset.name };
+}
+
+function quizMark(fields, values) {
+  const clean = s => s.trim().toLowerCase().replace(/[\s.-]+/g, '');
+  return fields.map(({ answers, tolerance }, i) => {
+    const text = values[i].trim();
+    if (tolerance) return /^\d+(\.\d+)?$/.test(text) && Math.abs(+text - Number(answers[0])) <= tolerance;
+    return answers.some(answer => clean(text) === clean(answer));
+  });
+}
+
+function quizReview(previous, correct, now) {
+  const streak = correct ? (previous?.streak ?? 0) + 1 : 0;
+  return { streak, due: now + (correct ? Math.min(30, 2 ** (streak - 1)) * 86400000 : 600000) };
+}
+
+function quizSeconds(deadline, now) {
+  return deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
+}
+
+// ---- web/quiz.js
+
+
+
+
+function quizTool({ root, download }) {
+  const get = id => root.querySelector('#' + id);
+  const storageKey = 'ecg.review.v1';
+  let history = {};
+  try { history = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* session only */ }
+  let questions, results, index, immediate, typed, deadline, timer;
+  const answer = q => q.fields.map(f => `${f.prompt}: ${f.answers[0]}`).join(' · ');
+  const paper = q => renderSVG(q.ecg, { header: false, footer: false, title: 'Practice ECG', measurements: false });
+  function setup() {
+    clearInterval(timer);
+    root.innerHTML = `<h3>Practice or take an exam</h3><div class="toolrow">
+      <label>Topic <select id="topic">${['Mixed', ...quizTopics].map(s => `<option>${s}</option>`).join('')}</select></label>
+      <label>Level <select id="level"><option>Foundation</option><option>Advanced</option></select></label>
+      <label>Answers <select id="format"><option>Multiple choice</option><option>Free text</option></select></label>
+      <label>Feedback <select id="feedback"><option>Immediate</option><option>End of exam</option></select></label>
+      <label>Questions <input type="number" id="questionCount" min="1" max="30" value="5"></label>
+      <label>Minutes (0 = untimed) <input type="number" id="minutes" min="0" max="180" value="0"></label>
+      <button class="primary" id="startQuiz">Start</button></div>
+      <p>Due cards come first, followed by unseen cases. Missed cards return after 10 minutes; correct answers double the interval from 1 day to 30 days. Review dates stay in this browser when storage is available.</p>
+      <div class="toolrow"><span>${Object.values(history).filter(h => h.due <= Date.now()).length} cards due across all topics</span><button id="resetReview">Reset review history</button></div>
+      <p>Free text uses short names or common abbreviations. For numerical answers enter numbers only. Full interpretation uses a structured seven-part answer.</p>`;
+    get('resetReview').onclick = () => {
+      history = {};
+      try { localStorage.removeItem(storageKey); } catch { /* unavailable */ }
+      setup();
+    };
+    get('startQuiz').onclick = () => {
+      for (const input of root.querySelectorAll('input')) {
+        input.required = true;
+        if (!input.reportValidity()) return;
+      }
+      const advanced = get('level').selectedIndex === 1;
+      typed = get('format').selectedIndex === 1;
+      immediate = get('feedback').selectedIndex === 0;
+      const minutes = +get('minutes').value;
+      questions = quizDeck(get('topic').value, advanced, +get('questionCount').value, history, Date.now()).map(c => quizQuestion(c, advanced));
+      begin(minutes);
+    };
+  }
+  function begin(minutes) {
+    results = []; index = 0;
+    deadline = minutes ? Date.now() + minutes * 60000 : null;
+    show();
+    if (deadline) timer = setInterval(tick, 250);
+  }
+  function tick() {
+    const seconds = quizSeconds(deadline, Date.now());
+    if (seconds === 0) { finish(true); return false; }
+    get('remaining').textContent = seconds === null ? 'Untimed' : `${seconds} s remaining`;
+    return true;
+  }
+  function record(q, values) {
+    const marks = quizMark(q.fields, values);
+    const correct = marks.every(Boolean);
+    results.push({ values, marks, correct });
+    history[q.card.key] = quizReview(history[q.card.key], correct, Date.now());
+    try { localStorage.setItem(storageKey, JSON.stringify(history)); } catch { /* session only */ }
+  }
+  function show() {
+    const q = questions[index];
+    root.innerHTML = `<div class="toolrow"><b>Question ${index + 1} / ${questions.length}</b><span id="remaining"></span>25 mm/s · 10 mm/mV
+      <button id="printQuestions">Save printable exam</button><button id="endQuiz">End &amp; mark</button></div>
+      <div class="sheet">${paper(q)}</div>
+      <form id="responses" class="toolrow">${q.fields.map(f => `<label>${f.prompt} ${typed ? '<input type="text" maxlength="100">' :
+        `<select><option value="">Choose…</option>${f.options.map(s => `<option>${s}</option>`).join('')}</select>`}</label>`).join('')}
+      <button class="primary" id="submitQuiz">Submit</button></form><div id="outcome"></div>`;
+    tick();
+    get('printQuestions').onclick = () => printable(false);
+    get('endQuiz').onclick = () => finish(false);
+    get('responses').onsubmit = e => {
+      e.preventDefault();
+      if (!tick() || results.length > index) return;
+      const fields = [...root.querySelectorAll('#responses input,#responses select')];
+      record(q, fields.map(el => el.value));
+      const next = () => ++index === questions.length ? finish(false) : show();
+      if (!immediate) return next();
+      fields.forEach(el => { el.disabled = true; });
+      get('submitQuiz').disabled = true;
+      get('outcome').innerHTML = `<p>${feedback(q, results[index])}</p><button id="nextQuiz">Continue</button>`;
+      get('nextQuiz').onclick = next;
+    };
+  }
+  function feedback(q, r) {
+    return `<b>${r.correct ? 'Correct' : 'Review'} · ${r.marks.filter(Boolean).length}/${r.marks.length}</b>
+      <p>Your response: ${r.values.map(v => toolText(v || '—')).join(' · ')}</p><p>${answer(q)}</p>${toolText(q.explanation)}`;
+  }
+  function finish(expired) {
+    clearInterval(timer);
+    while (results.length < questions.length) {
+      const q = questions[results.length];
+      record(q, q.fields.map(() => ''));
+    }
+    const score = results.filter(r => r.correct).length;
+    const marks = results.flatMap(r => r.marks);
+    root.innerHTML = `<h3>${expired ? 'Time expired · ' : ''}Score ${score}/${results.length} (${Math.round(100 * score / results.length)}%) · ${marks.filter(Boolean).length}/${marks.length} fields</h3>
+      <div class="toolrow"><button id="retryQuiz" ${score === results.length ? 'disabled' : ''}>Retry missed cases</button>
+      <button id="newQuiz">New quiz</button><button id="printQuestions">Save printable exam</button><button id="printKey">Save answer key</button></div>
+      ${questions.map((q,i) => `<details><summary>${i + 1}. ${q.card.topic} · ${results[i].correct ? 'Correct' : 'Review'}</summary>
+        <div class="sheet">${paper(q)}</div>${feedback(q, results[i])}</details>`).join('')}`;
+    get('retryQuiz').onclick = () => { questions = questions.filter((q,i) => !results[i].correct); begin(0); };
+    get('newQuiz').onclick = setup;
+    get('printQuestions').onclick = () => printable(false);
+    get('printKey').onclick = () => printable(true);
+  }
+  function printable(key) {
+    const title = key ? 'Answer key' : 'Practice exam';
+    const html = `<!doctype html><meta charset="utf-8"><title>${title}</title><style>body{font:14px sans-serif}svg{width:100%;height:auto}article{break-after:page}article:last-child{break-after:auto}</style>
+      <h1>${title} · Synthetic ECGs</h1>25 mm/s · 10 mm/mV · Measure using grid squares.` + questions.map((q,i) =>
+      `<article><h2>Case ${i + 1}</h2>${key ? answer(q) + '<p>' + toolText(q.explanation) + '</p>' :
+        paper(q) + q.fields.map(f => `<p>${f.prompt}: ${typed ? '_________________' : f.options.join(' / ')}</p>`).join('')}</article>`).join('');
+    download(key ? 'answer-key.html' : 'exam.html', new Blob([html], { type: 'text/html' }));
+  }
+  setup();
+  return () => clearInterval(timer);
+}
+
 // ---- web/app.js
+
 
 
 
@@ -6146,7 +6388,7 @@ function setupTraining() {
     dialog.scrollTop = 0;
     cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data });
   }
-  const tools = { Measure: measureTool };
+  const tools = { Measure: measureTool, Quiz: quizTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;

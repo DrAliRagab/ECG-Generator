@@ -9,6 +9,7 @@ const order = [
   'src/math.js', 'src/leads.js', 'src/morphology.js', 'src/rhythm.js', 'src/validate.js', 'src/synth.js',
   'src/continuous.js', 'src/generator.js', 'src/render-svg.js', 'src/report.js', 'src/findings.js', 'src/render-pdf.js', 'src/report-html.js', 'src/litfl.js', 'src/presets.js', 'src/index.js',
   'src/training-measure.js', 'web/tools.js',
+  'src/training-quiz.js', 'web/quiz.js',
   'web/app.js',
 ];
 

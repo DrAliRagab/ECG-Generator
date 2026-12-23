@@ -2,8 +2,41 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateECG, renderSVG, getPreset } from '../src/index.js';
 import { calipers, marchingTicks, paperCell } from '../src/training-measure.js';
+import { quizDeck, quizQuestion, quizTopics, quizMark, quizReview, quizSeconds } from '../src/training-quiz.js';
 
 const sampleCase = id => generateECG({ ...getPreset(id).spec, seed: 7 });
+test('quiz bank: unique options, generated numeric keys, grading and complete interpretations', () => {
+  assert.equal(quizTopics.length, 10);
+  for (const advanced of [true, false]) for (const topic of quizTopics) {
+    const cards = quizDeck(topic, advanced, 6, {}, 10);
+    for (const [i, card] of cards.entries()) {
+      const { fields, ecg } = quizQuestion({ ...card, seed: i }, advanced);
+      assert.equal(fields.length, topic === 'Full interpretation' ? 7 : 1);
+      assert.ok(quizMark(fields, fields.map(f => f.answers.at(-1).toUpperCase())).every(Boolean));
+      assert.ok(!quizMark(fields, fields.map(() => '')).some(Boolean));
+      for (const f of fields) {
+        assert.equal(f.options.length, new Set(f.options).size);
+        assert.ok(f.options.includes(f.answers[0]));
+        assert.equal(f.options.filter(s => quizMark([f], [s])[0]).length, 1);
+        if (f.tolerance) {
+          assert.ok(Object.values(ecg.measurements).includes(Number(f.answers[0])));
+          assert.ok(quizMark([f], [String(Number(f.answers[0]) + f.tolerance)])[0]);
+        }
+      }
+    }
+  }
+});
+test('timed quiz and overdue scheduling use absolute deadlines', () => {
+  const now = 2000000;
+  const history = { 'Rhythm:af': { due: 10 }, 'Rhythm:normal': { due: now + 50 } };
+  const cards = quizDeck('Mixed', true, 58, history, now, () => 0.2);
+  assert.equal(cards[0].id, 'af');
+  assert.equal(cards.at(-1).key, 'Rhythm:normal');
+  assert.deepEqual(quizReview(null,false,now), { streak: 0, due: now + 600000 });
+  assert.equal(quizReview({streak: 10},true,now).due, now + 30 * 86400000);
+  assert.equal(quizReview(undefined,true,now).streak, 1);
+  assert.deepEqual([null, now - 1, now + 1001].map(t => quizSeconds(t,now)), [null,0,2]);
+});
 test('calipers use the same coordinates as every layout, including wrapped rows', () => {
   const ecg = sampleCase('normal');
   for (const layout of ['3x4','cabrera','6x2','12x1','strip']) {

@@ -106,6 +106,29 @@ function checkApp(presets) {
   tool('Measure');
   check(!el('#annotations input') && !el('#reading').textContent, 'clean tool state');
   el('#closeTool').click();
+  tool('Quiz');
+  change('#topic', 'Full interpretation');
+  change('#questionCount', 1);
+  change('#format', 'Free text');
+  change('#feedback', 'End of exam');
+  el('#startQuiz').click();
+  check(el('#toolBody title').textContent === 'Practice ECG' && !el('#printKey') && !el('#toolBody').textContent.includes('Vent. rate'), 'blind quiz');
+  const quizTrace = el('#toolBody svg').innerHTML;
+  change('#responses input', '<bad>');
+  el('#submitQuiz').click();
+  check(el('#printKey') && !el('#toolBody bad') && el('#toolBody h3').textContent.includes('0/1'), 'exam grading');
+  el('#retryQuiz').click();
+  check(el('#toolBody svg').innerHTML === quizTrace, 'retry exact case');
+  el('#closeTool').click();
+  tool('Quiz');
+  change('#minutes', 1);
+  el('#startQuiz').click();
+  const now = Date.now;
+  Date.now = () => now() + 61000;
+  el('#submitQuiz').click();
+  Date.now = now;
+  check(el('#toolBody h3').textContent.includes('Time expired'), 'timeout');
+  el('#closeTool').click();
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));
