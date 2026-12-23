@@ -213,6 +213,7 @@ function measure(sim, beats, duration, projection, reversal) {
     qrs: qrsd,
     qt,
     qtc,
+    qtcFormula: ref?.heart.qt.formula ?? sim.segments[0].heart.qt.formula,
     pAxis,
     qrsAxis,
     tAxis,

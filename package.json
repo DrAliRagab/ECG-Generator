@@ -53,6 +53,8 @@
     "build:site": "node scripts/build.mjs && node scripts/build-site.mjs",
     "test": "node test/verify.mjs && node --test test/regression.mjs",
     "test:browser": "node test/browser.mjs",
+    "test:types": "npm exec --yes --package=typescript@5.9.3 -- tsc --strict --noEmit --module nodenext test/types.mts",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/*.js --test-coverage-lines=97 --test-coverage-branches=90 --test-coverage-functions=92 test/verify.mjs test/regression.mjs",
     "gallery": "node cli.mjs --all --outdir out/gallery",
     "list": "node cli.mjs --list",
     "prepublishOnly": "npm test && npm run build"

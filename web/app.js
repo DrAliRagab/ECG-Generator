@@ -411,7 +411,7 @@ function displayOpts() {
     layout: ui('layout').value,
     rhythmLeads: leads.length ? leads : ['II'],
     stripLeads: leads.length ? leads : ['II'],
-    rowDuration: Number(ui('rowDuration').value) || 10,
+    rowDuration: ui('rowDuration').value === '' ? 10 : Number(ui('rowDuration').value),
     speed: Number(ui('speed').value),
     gain: Number(ui('gain').value),
     theme: ui('theme').value,

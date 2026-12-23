@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createECG, renderReportHTML, generateECG, getPreset, describeTracing } from '../src/index.js';
+import {
+  createECG, renderReportHTML, generateECG, getPreset, describeTracing, buildReport, checkSpec,
+  renderSVG, renderPDF, renderPDFCollection, PRESETS,
+} from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
-import { renderSVG, renderPDF, renderPDFCollection, PRESETS } from '../src/index.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 
@@ -143,4 +145,122 @@ test('CLI true-scale export honours strip presets without mislabelling default d
   const pdf = asPdf(execFileSync(process.execPath, ['cli.mjs', '--preset', 'epsilon-wave', '--seed', '7', '--true-scale']));
   assert.ok(pdf.startsWith('%PDF') && pdf.includes('Epsilon wave') && pdf.includes('50 mm/s'));
   assert.ok(pdf.includes('/Tracing Do') && !pdf.includes('Custom ECG'));
+});
+
+test('reject invalid artefact values before synthesis; preserve clean and valid noisy recordings', () => {
+  for (const key of ['baseline', 'muscle', 'powerline', 'motion', 'tremor', 'baselineFreq', 'powerlineFreq', 'tremorFreq']) {
+    for (const value of [null, false, 'oops', NaN, Infinity, -1, 1e100, ...(key.endsWith('Freq') ? [0] : [])]) {
+      assert.throws(() => checkSpec({ noise: { [key]: value } }), new RegExp(`noise\\.${key}`));
+    }
+  }
+  assert.throws(() => generateECG({ noise: { baseline: 'oops' } }), /noise\.baseline/);
+  for (const key of ['captureFailure', 'senseFailure']) {
+    assert.throws(() => checkSpec({ rhythm: { pacing: { [key]: 1.5 } } }), new RegExp(key));
+  }
+  const noise = { baseline: 0, muscle: 0, powerline: 0, motion: 0, tremor: 0 };
+  assert.deepEqual(generateECG({ seed: 7, noise }).leads, generateECG({ seed: 7, noise: false }).leads);
+  const noisy = generateECG({ seed: 7, noise: { baselineFreq: 0.3, powerline: 0.02, powerlineFreq: 60, tremor: 0.1, tremorFreq: 4, motion: 1 } });
+  for (const samples of Object.values(noisy.leads)) assert.ok(samples.every(Number.isFinite));
+});
+
+test('invalid layouts and unsafe geometry fail consistently across renderers and CLI', () => {
+  const ecg = generateECG({ seed: 7 });
+  for (const layout of ['3x5', 'STRIP', '', 'constructor']) {
+    for (const render of [renderSVG, renderPDF, renderReportHTML]) {
+      assert.throws(() => render(ecg, { layout }), /Unknown layout.*3x4.*strip/);
+    }
+    assert.throws(() => createECG({ layout }), /Unknown layout/);
+  }
+  for (const [key, value] of [
+    ['speed', 0], ['speed', Infinity], ['gain', NaN], ['gain', 'foo'], ['rowDuration', 0],
+    ['rowDuration', -1], ['rowDuration', 1e-11], ['rowHeight', -1], ['duration', 0],
+    ['lineWidth', -1], ['margin', -2], ['theme', 'purple'], ['paperStyle', 'invalid'],
+    ['stripLeads', 'II'], ['rhythmLeads', [1]],
+  ]) assert.throws(() => renderSVG(ecg, { layout: 'strip', [key]: value }), new RegExp(key));
+  assert.throws(() => renderSVG(ecg, { layout: 'strip', stripLeads: [] }), /at least one lead/);
+  assert.throws(() => renderSVG(ecg, { layout: 'strip', stripLeads: ['constructor'] }), /Unknown lead/);
+  assert.ok(renderSVG(ecg, { margin: 0, rhythmLeads: [], theme: { trace: '#345678' } }).includes('#345678'));
+  assert.ok(renderSVG(ecg, { layout: 'strip', stripLeads: ['-aVR'] }).includes('-aVR'));
+  for (const [key, value] of [['layout', '3x5'], ['noise', 'typo']]) {
+    assert.throws(() => execFileSync(process.execPath, ['cli.mjs', '--' + key, value], { stdio: 'pipe' }), new RegExp(key));
+  }
+});
+
+test('reports distinguish no reversal from an actual electrode swap', () => {
+  for (const leadReversal of [undefined, false, 'none', 'NONE']) {
+    const ecg = generateECG({ seed: 7, leadReversal });
+    assert.doesNotMatch(findings(ecg), /misplacement|reversal/i);
+    assert.ok(!renderReportHTML(ecg).includes('Lead misplacement'));
+  }
+  assert.match(findings(generateECG({ seed: 7, leadReversal: 'LA-RA' })), /Limb lead reversal/);
+  const normal = generateECG({ seed: 7 });
+  for (const leadReversal of ['V1-V2', 'precordial-reversed']) {
+    const swapped = generateECG({ seed: 7, leadReversal });
+    assert.deepEqual(swapped.leads.V1, normal.leads[leadReversal === 'V1-V2' ? 'V2' : 'V6']);
+    assert.match(findings(swapped), /Lead misplacement/);
+  }
+});
+
+test('standalone reports name the measured beat’s QTc formula, even with aliases and segments', () => {
+  for (const formula of ['Bazett', 'Fridericia', 'Framingham', 'Hodges']) {
+    const ecg = generateECG({ seed: 7, heart: { qt: { formula } } });
+    const row = buildReport(ecg).sections.find((s) => s.heading === 'Measurements').blocks[0].rows[5];
+    assert.equal(row[0], `QTc (${formula})`);
+    assert.ok(renderReportHTML(ecg).includes(row[0]));
+  }
+  const mixed = generateECG({ seed: 7, segments: [{ duration: 1 }, { duration: 9, heart: { qt: { formula: 'Hodges' } } }] });
+  assert.equal(mixed.measurements.qtcFormula, 'hodges');
+  assert.ok(renderReportHTML(mixed).includes('QTc (Hodges)'));
+  const paediatric = generateECG({ seed: 7, heart: { conditions: { pediatric: true } } });
+  assert.ok(JSON.stringify(buildReport(paediatric)).includes('Adult range does not apply'));
+});
+
+test('HTML report includes a safely escaped replayable spec with the actual random seed', () => {
+  const ecg = generateECG({
+    duration: 6, fs: 500, rhythm: { atrial: { mechanism: 'af' } }, noise: false,
+    heart: { extraComponents: [{ type: 'g', t: 120, sl: 10, sr: 20, cusp: 0.2, v: [0, 0.1, 0], tag: '<test> & "case"' }] },
+  });
+  const html = renderReportHTML(ecg);
+  assert.ok(html.includes('Reproduce this ECG') && html.includes('class="copy"') && !html.includes('<test>'));
+  const raw = html.match(/<pre>([\s\S]*?)<\/pre>/)[1];
+  const spec = JSON.parse(raw.replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&'));
+  assert.deepEqual(spec, { ...ecg.spec, seed: ecg.seed });
+  const replay = generateECG(spec);
+  assert.deepEqual(replay.leads, ecg.leads);
+  assert.deepEqual(replay.measurements, ecg.measurements);
+});
+
+test('a standalone HTML report retains the chosen PDF and its review sheet exactly', () => {
+  const ecg = generateECG({ seed: 7 });
+  const opts = { trueScale: true, reviewSheet: true, notes: { features: ['Feature A', 'Feature B'] } };
+  const pdfBytes = renderPDF(ecg, opts);
+  const html = renderReportHTML(ecg, { ...opts, pdfBytes });
+  assert.ok(html.includes('id="rhPdf"') && html.includes('<li>Feature A</li>'));
+  const encoded = html.match(/<template id="rhPdfData">([^<]+)<\/template>/)[1];
+  assert.deepEqual(Buffer.from(encoded, 'base64'), Buffer.from(pdfBytes));
+});
+
+test('all presets: render every layout, both reports and replay JSON without losing measurements', () => {
+  const nulls = { qrs: 0, qt: 0, qtc: 0 };
+  for (const p of PRESETS) {
+    const { ecg, svg } = createECG({ preset: p.id, seed: 7 });
+    assert.ok(!svg.includes('<title>Custom ECG</title>'), p.id);
+    for (const key in nulls) {
+      const value = ecg.measurements[key];
+      if (value === null) nulls[key]++;
+      else assert.ok(Number.isFinite(value), `${p.id}: ${key}`);
+    }
+    for (const layout of ['3x4', '6x2', '12x1', 'strip', 'cabrera']) {
+      const paper = renderSVG(ecg, { ...p.display, layout });
+      assert.ok(paper.includes('<polyline') && !/NaN|Infinity|undefined/.test(paper), `${p.id}: ${layout}`);
+    }
+    const opts = { ...p.display, ...caseMetadata(p, ecg.spec) };
+    const html = renderReportHTML(ecg, opts);
+    const pdf = asPdf(renderPDF(ecg, opts));
+    assert.ok(html.includes('<pre>') && html.includes('Reproduce this ECG'), p.id);
+    assert.ok(pdf.startsWith('%PDF-') && pdf.endsWith('%%EOF\n') && pageCount(pdf) === 1, p.id);
+    const spec = JSON.parse(buildReport(ecg).sections.at(-1).blocks.at(-1).text);
+    assert.deepEqual(generateECG(spec).measurements, ecg.measurements, p.id);
+  }
+  for (const key in nulls) assert.ok(nulls[key] > 0, `${key} nullable cases`);
 });

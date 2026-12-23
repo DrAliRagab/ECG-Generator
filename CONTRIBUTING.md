@@ -15,6 +15,9 @@ Thank you for helping. ECG Generator is a teaching tool, so the bar is that ever
 ```sh
 npm test          # 1,200+ checks: lead identities, physiology, morphology, regression
 npm run build     # rebuild dist/ecg-generator.html (commit it with your change)
+npm run test:browser  # exercise the rebuilt file in Chrome (override executable with CHROME_BIN)
+npm run test:coverage # Node 22.8+; runs both Node suites with src/*.js coverage thresholds
+npm run test:types    # strict public API checks; npm fetches the pinned TypeScript compiler
 npm start         # web UI at http://localhost:5173
 ```
 

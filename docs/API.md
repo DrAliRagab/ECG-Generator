@@ -59,7 +59,7 @@ const strip = createECG({
 });
 ```
 
-Options: `preset`, `spec` (merged over the preset's spec), `seed`, `duration`, `notes` (`false` to omit the summary block) and any [render option](#render-options). The same seed always gives the same tracing.
+Options: `preset`, `spec` (merged over the preset's spec), `seed`, `duration`, `notes` (`false` to omit the summary block) and any [render option](#render-options). The same seed and spec reproduce a tracing with the same generator version. Changing a preset's spec beyond the seed gives it a **Custom ECG** title and removes the original teaching notes. Explicit `title` and `notes` still take precedence. The returned `preset` identifies the starting point.
 
 ### generateECG and renderSVG
 
@@ -82,6 +82,8 @@ const svg = renderSVG(ecg, { layout: 'strip', stripLeads: ['II'], rowDuration: 1
 | `beats` | The beats as drawn |
 
 The measurements describe what is drawn. QTc uses the spec's own formula and the R-R before the measured beat. `pr` is `null` when P waves do not drive the ventricles (complete block, VT, absent P waves). `atrialRate` is `null` when there is no organised atrial activity. Ventricular fibrillation reports `ventricularRate: null` (asystole reports 0).
+
+`qrs`, `qt` and `qtc` can also be `null` when unmeasurable. `qtcFormula` identifies the correction used for the reference beat, including when segments use different formulas.
 
 ## The spec
 
@@ -143,6 +145,8 @@ Ectopy timing: `coupling` ≤ 2 is a fraction of the basic cycle (sinus or paced
 
 Ventricular foci (for PVCs, VT and escape): `RVOT`, `RV-apex`, `RV-free-wall`, `LVOT`, `LV-apex`, `LV-lateral`, `LV-posterior-fascicle`, `LV-anterior-fascicle`, `septal`, `biventricular`, or a custom `{ "axis": deg, "anterior": deg, "width": ms }`.
 
+Noise parameters must be finite numbers. Artefact amplitudes (`baseline`, `muscle`, `powerline`, `tremor`) accept 0–100 mV, `motion` accepts 0–1000 events per 10 s and frequencies (`baselineFreq`, `tremorFreq`, `powerlineFreq`) must be positive and at most 4000 Hz. These are input limits, not recommended settings.
+
 ## What the engine guarantees for any spec
 
 These hold for every configuration, not only for the presets, and are checked by `npm test` (a parameter sweep plus 400 random combinations on a fixed seed):
@@ -176,6 +180,8 @@ The model is a single moving dipole with lead-local corrections. It reproduces t
 
 SVG coordinates are millimetres, so printing at 100 % gives a true 25 mm/s, 10 mm/mV tracing.
 
+Unknown layouts, named themes and paper styles throw. Use finite, positive dimensions and speeds up to 1000, with at least 0.1 s per strip row. A strip needs at least one lead. Set `rhythmLeads: []` to omit the optional rhythm rows in a 12-lead layout.
+
 ## PDF and HTML reports
 
 The PDF writer is built in (no dependencies). PDFs use the standard Helvetica font and are not compressed unless you pass a deflate function.
@@ -202,7 +208,7 @@ const items = ['normal', 'af', 'chb-narrow'].map((id) => {
 fs.writeFileSync('set.pdf', renderPDFCollection(items, { title: 'Rhythm set', deflate: (b) => zlib.deflateSync(b) }));
 ```
 
-`renderReportHTML(ecg, opts)` returns a self-contained HTML page with the ECG, measurements, summary, sources and the spec. Pass `pdfBytes` to embed a "Download PDF" button.
+`renderReportHTML(ecg, opts)` returns a self-contained HTML page with the ECG, measurements, summary, sources and the spec. **Reproduce this ECG** includes the normalised JSON with the actual seed, sampling rate and duration. Copy it into the advanced editor or pass it to `generateECG`. Display settings are separate. Pass `pdfBytes` to embed a "Download PDF" button.
 
 The review sheet lists each ECG element (rate, rhythm, axis, P wave, PR, QRS, ST, T, QT/QTc, U wave, lead consistency, noise and baseline) with an Accurate tick and a note field, six overall questions and a comments box. It can be filled in any PDF reader or printed.
 

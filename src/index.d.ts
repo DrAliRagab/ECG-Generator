@@ -14,7 +14,7 @@ export interface ECGSpec {
   heart?: Record<string, any>;
   rhythm?: Record<string, any>;
   segments?: Array<{ duration: number; heart?: Record<string, any>; rhythm?: Record<string, any> }>;
-  noise?: false | { baseline?: number; muscle?: number; powerline?: number; powerlineFreq?: 50 | 60; motion?: number };
+  noise?: false | { baseline?: number; baselineFreq?: number; muscle?: number; powerline?: number; powerlineFreq?: number; motion?: number; tremor?: number; tremorFreq?: number };
   leadReversal?: string;
   [key: string]: any;
 }
@@ -25,9 +25,10 @@ export interface Measurements {
   retrogradeP: boolean;
   mixedAtrial: boolean;
   pr: number | null;
-  qrs: number;
-  qt: number;
-  qtc: number;
+  qrs: number | null;
+  qt: number | null;
+  qtc: number | null;
+  qtcFormula: 'bazett' | 'fridericia' | 'framingham' | 'hodges';
   pAxis: number | null;
   qrsAxis: number | null;
   tAxis: number | null;

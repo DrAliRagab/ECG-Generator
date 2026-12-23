@@ -81,6 +81,7 @@ function specFromArgs() {
   let spec = {};
   if (opt.spec) spec = JSON.parse(fs.readFileSync(opt.spec, 'utf8'));
   if (opt.noise === 'none') spec.noise = false;
+  else if (opt.noise !== undefined && opt.noise !== 'default') throw new Error('Unknown noise setting (valid: none, default)');
   return spec;
 }
 

@@ -20,6 +20,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+        if: matrix.node != 22
+      - run: npm run test:coverage
+        if: matrix.node == 22
+      - run: npm run test:types
+        if: matrix.node == 22
       - run: npm run build
       - run: npm run test:browser
         if: matrix.node == 22

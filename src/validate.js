@@ -56,7 +56,7 @@ function specPickName(what, value, valid, aliases = {}) {
   const s = specSlug(value);
   const hit = valid.find((v) => v.toLowerCase() === s);
   if (hit) return hit;
-  if (aliases[s] !== undefined) return aliases[s];
+  if (Object.hasOwn(aliases, s)) return aliases[s];
   return specBadName(what, value, valid);
 }
 function specCheckKeys(what, obj, valid, aliases = {}) {
@@ -67,7 +67,7 @@ function specCheckKeys(what, obj, valid, aliases = {}) {
     let key = k;
     if (!valid.includes(k)) {
       const low = k.toLowerCase();
-      key = valid.find((v) => v.toLowerCase() === low) ?? aliases[low];
+      key = valid.find((v) => v.toLowerCase() === low) ?? (Object.hasOwn(aliases, low) ? aliases[low] : undefined);
       if (key === undefined) specBadName(`${what} option`, k, valid);
     }
     out[key] = obj[k];
@@ -167,6 +167,7 @@ function specCheckRhythm(r, where) {
     if (p.mode !== undefined) p.mode = p.mode === false ? 'none' : specPickName('pacing mode', p.mode, SPEC_PACING);
     specNum('rhythm.pacing.rate', p.rate, { min: 20, max: 220 });
     specNum('rhythm.pacing.avDelay', p.avDelay, { min: 40, max: 400 });
+    for (const key of ['captureFailure', 'senseFailure']) specNum(`rhythm.pacing.${key}`, p[key], { min: 0, max: 1 });
   }
   if (out.ectopy !== undefined && out.ectopy !== null) {
     if (!Array.isArray(out.ectopy)) throw new Error('rhythm.ectopy must be an array');
@@ -196,7 +197,18 @@ export function checkSpec(spec = {}) {
   out.heart = specCheckHeart(out.heart, '');
   out.rhythm = specCheckRhythm(out.rhythm, '');
   if (out.leadReversal !== undefined && out.leadReversal !== null && out.leadReversal !== false) out.leadReversal = specPickName('lead reversal', out.leadReversal, SPEC_REVERSALS);
-  if (out.noise !== undefined && out.noise !== null && out.noise !== false) out.noise = specCheckKeys('noise', out.noise, SPEC_NOISE_KEYS);
+  if (out.noise !== undefined && out.noise !== null && out.noise !== false) {
+    out.noise = specCheckKeys('noise', out.noise, SPEC_NOISE_KEYS);
+    for (const [key, value] of Object.entries(out.noise)) {
+      if (value === undefined) continue;
+      // Bound artefact amplitudes and event counts before writing Float32 samples
+      // or scheduling motion events. A zero frequency used to silently default.
+      const freq = key.endsWith('Freq');
+      specNum(`noise.${key}`, value, { optional: false, min: 0,
+        max: freq ? 4000 : key === 'motion' ? 1000 : 100 });
+      if (freq && value === 0) throw new Error(`noise.${key} must be positive`);
+    }
+  }
   if (out.segments !== undefined && out.segments !== null) {
     if (!Array.isArray(out.segments)) throw new Error('segments must be an array');
     out.segments = out.segments.map((s, i) => {

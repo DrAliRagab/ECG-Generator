@@ -174,7 +174,7 @@ export function getPreset(id) {
 // to the original case. A new seed or reordering JSON keys does not change it.
 export function caseMetadata(preset, spec) {
   if (!preset) return { title: 'Synthetic ECG' };
-  const canonical = ({ seed, duration = 10, ...rest }) => JSON.stringify({ duration, ...rest }, (_, v) =>
+  const canonical = ({ seed, duration = 10, fs = 1000, ...rest }) => JSON.stringify({ duration, fs, ...rest }, (_, v) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
   if (canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };

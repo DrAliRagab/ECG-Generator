@@ -2161,7 +2161,7 @@ function specPickName(what, value, valid, aliases = {}) {
   const s = specSlug(value);
   const hit = valid.find((v) => v.toLowerCase() === s);
   if (hit) return hit;
-  if (aliases[s] !== undefined) return aliases[s];
+  if (Object.hasOwn(aliases, s)) return aliases[s];
   return specBadName(what, value, valid);
 }
 function specCheckKeys(what, obj, valid, aliases = {}) {
@@ -2172,7 +2172,7 @@ function specCheckKeys(what, obj, valid, aliases = {}) {
     let key = k;
     if (!valid.includes(k)) {
       const low = k.toLowerCase();
-      key = valid.find((v) => v.toLowerCase() === low) ?? aliases[low];
+      key = valid.find((v) => v.toLowerCase() === low) ?? (Object.hasOwn(aliases, low) ? aliases[low] : undefined);
       if (key === undefined) specBadName(`${what} option`, k, valid);
     }
     out[key] = obj[k];
@@ -2272,6 +2272,7 @@ function specCheckRhythm(r, where) {
     if (p.mode !== undefined) p.mode = p.mode === false ? 'none' : specPickName('pacing mode', p.mode, SPEC_PACING);
     specNum('rhythm.pacing.rate', p.rate, { min: 20, max: 220 });
     specNum('rhythm.pacing.avDelay', p.avDelay, { min: 40, max: 400 });
+    for (const key of ['captureFailure', 'senseFailure']) specNum(`rhythm.pacing.${key}`, p[key], { min: 0, max: 1 });
   }
   if (out.ectopy !== undefined && out.ectopy !== null) {
     if (!Array.isArray(out.ectopy)) throw new Error('rhythm.ectopy must be an array');
@@ -2301,7 +2302,18 @@ function checkSpec(spec = {}) {
   out.heart = specCheckHeart(out.heart, '');
   out.rhythm = specCheckRhythm(out.rhythm, '');
   if (out.leadReversal !== undefined && out.leadReversal !== null && out.leadReversal !== false) out.leadReversal = specPickName('lead reversal', out.leadReversal, SPEC_REVERSALS);
-  if (out.noise !== undefined && out.noise !== null && out.noise !== false) out.noise = specCheckKeys('noise', out.noise, SPEC_NOISE_KEYS);
+  if (out.noise !== undefined && out.noise !== null && out.noise !== false) {
+    out.noise = specCheckKeys('noise', out.noise, SPEC_NOISE_KEYS);
+    for (const [key, value] of Object.entries(out.noise)) {
+      if (value === undefined) continue;
+      // Bound artefact amplitudes and event counts before writing Float32 samples
+      // or scheduling motion events. A zero frequency used to silently default.
+      const freq = key.endsWith('Freq');
+      specNum(`noise.${key}`, value, { optional: false, min: 0,
+        max: freq ? 4000 : key === 'motion' ? 1000 : 100 });
+      if (freq && value === 0) throw new Error(`noise.${key} must be positive`);
+    }
+  }
   if (out.segments !== undefined && out.segments !== null) {
     if (!Array.isArray(out.segments)) throw new Error('segments must be an array');
     out.segments = out.segments.map((s, i) => {
@@ -2865,6 +2877,7 @@ function measure(sim, beats, duration, projection, reversal) {
     qrs: qrsd,
     qt,
     qtc,
+    qtcFormula: ref?.heart.qt.formula ?? sim.segments[0].heart.qt.formula,
     pAxis,
     qrsAxis,
     tAxis,
@@ -2938,8 +2951,39 @@ function esc(s) {
 function leadData(leads, name) {
   const key = String(name).startsWith('-') ? String(name).slice(1) : name;
   const a = leads[key];
-  if (!a) throw new Error(`Unknown lead "${name}" (available: ${Object.keys(leads).join(', ')}; prefix with "-" to invert)`);
+  if (!Object.hasOwn(leads, key) || !a) throw new Error(`Unknown lead "${name}" (available: ${Object.keys(leads).join(', ')}; prefix with "-" to invert)`);
   return key === name ? a : a.map((v) => -v);
+}
+
+const SVG_LAYOUTS = ['3x4', 'cabrera', '6x2', '12x1', 'strip'];
+
+// Shared by SVG, PDF and HTML. Validate before stepping through rows or samples.
+function checkRenderOptions(opts, layout) {
+  if (!SVG_LAYOUTS.includes(layout)) throw new Error(`Unknown layout "${layout}" (valid: ${SVG_LAYOUTS.join(', ')})`);
+  for (const [name, choices] of [['theme', GRID_THEMES], ['paperStyle', PAPER_STYLES]]) {
+    const value = opts[name];
+    if (value == null || (name === 'theme' && typeof value === 'object' && !Array.isArray(value))) continue;
+    if (typeof value !== 'string' || !Object.hasOwn(choices, value)) {
+      throw new Error(`Unknown ${name} "${value}" (valid: ${Object.keys(choices).join(', ')})`);
+    }
+  }
+  for (const name of ['speed', 'gain', 'rowDuration', 'duration', 'rowHeight', 'lineWidth', 'margin']) {
+    const value = opts[name];
+    if (value == null) continue;
+    const min = name === 'margin' ? 0 : name === 'rowDuration' ? 0.1 : 0.001;
+    if (!Number.isFinite(value) || value < min || value > 1000) {
+      throw new Error(`${name} must be a finite number between ${min} and 1000`);
+    }
+  }
+  for (const name of ['rhythmLeads', 'stripLeads']) {
+    const list = opts[name];
+    if (list != null && (!Array.isArray(list) || list.some((s) => typeof s !== 'string'))) {
+      throw new Error(`${name} must be an array of lead names`);
+    }
+  }
+  if (layout === 'strip' && (opts.stripLeads ?? opts.rhythmLeads)?.length === 0) {
+    throw new Error('A strip requires at least one lead');
+  }
 }
 
 /** Build row/cell structure for a layout. Each cell: {lead, t0, t1}. */
@@ -3000,6 +3044,7 @@ function tracePoints(arr, fs, t0, t1, x0, yBase, speed, gain, resolutionMm = 0.1
  */
 function renderSVG(ecg, opts = {}) {
   const layout = opts.layout ?? '3x4';
+  checkRenderOptions(opts, layout);
   const speed = opts.speed ?? 25;
   const gain = opts.gain ?? 10;
   const themes = PAPER_STYLES[opts.paperStyle] || GRID_THEMES;
@@ -3226,8 +3271,9 @@ function buildReport(ecg, ctx = {}) {
   const m = ecg.measurements || {};
   const d = ctx.display || {};
   const speed = d.speed ?? 25, gain = d.gain ?? 10;
-  const heart = (ctx.spec && ctx.spec.heart) || {};
-  const formula = QT_FORMULA[(heart.qt && heart.qt.formula) || 'bazett'] || 'Bazett';
+  const spec = ecg.spec ?? ctx.spec ?? {};
+  const heart = spec.heart ?? {};
+  const formula = QT_FORMULA[m.qtcFormula ?? heart.qt?.formula] ?? 'Bazett';
   const sections = [];
 
   // 1. Measurements
@@ -3334,8 +3380,15 @@ function buildReport(ecg, ctx = {}) {
       { kind: 'text', text: `Quick rate: ${12 * speed} ÷ large squares between R waves, or count QRS complexes in 10 s × 6. For physical measurements print a true-scale PDF at 100% ("Actual size"). Check that the calibration pulse measures ${gain} mm high.` },
     ],
   });
-
-
+  // Use the normalised input and resolved recording settings, including an
+  // automatically chosen seed. Keep the simulation's derived defaults implicit.
+  sections.push({
+    heading: 'Reproduce this ECG',
+    blocks: [
+      { kind: 'text', text: 'Copy this JSON into the generator’s advanced editor to reproduce the signal. Display settings are listed separately.' },
+      { kind: 'code', text: JSON.stringify({ ...spec, seed: ecg.seed, duration: ecg.duration, fs: ecg.fs }, null, 2) },
+    ],
+  });
 
   return {
     title: ctx.title || 'Synthetic ECG',
@@ -3526,7 +3579,7 @@ function fdRhythm(r, heart, m, single, ev) {
       const origins = [...new Set(ev.pvcs.filter((v) => v.ectopyIndex === index).map((v) => v.focus))];
       if (!origins.length) { out.push('No PVC visible in this interval'); continue; }
       const multi = origins.length > 1;
-      if (!multi && (e.multifocal || e.focus?.length > 1 && Array.isArray(e.focus))) extra = '; only one origin visible';
+      if (!multi && (e.multifocal || (Array.isArray(e.focus) && e.focus.length > 1))) extra = '; only one origin visible';
       out.push(`${multi ? 'Multifocal ' + type.toLowerCase() : type} ${pat}${extra}; origin${multi ? 's' : ''} ${FD_FOCUS(origins)}`.replace(/\s+;/, ';'));
     } else out.push(`${type} ${pat}${extra}`.trim());
   }
@@ -3646,7 +3699,7 @@ function describeTracing(ecg) {
   }
   // Lead problems apply to the whole recording
   const lr = ecg.spec && ecg.spec.leadReversal;
-  if (lr && result.length) {
+  if (lr && lr !== 'none' && result.length) {
     const txt = { 'LA-RA': 'Limb lead reversal: left and right arm electrodes swapped (inverted I, P and QRS; aVR and aVL exchanged)', 'LA-LL': 'Limb lead reversal: left arm and left leg electrodes swapped', 'V1V2-high': 'V1–V2 electrodes placed too high (rSr′ and inverted P in V1–V2)' }[lr] || `Lead misplacement (${lr})`;
     result[result.length - 1].groups.push({ name: 'Recording', items: [txt] });
   }
@@ -5208,7 +5261,7 @@ function getPreset(id) {
 // to the original case. A new seed or reordering JSON keys does not change it.
 function caseMetadata(preset, spec) {
   if (!preset) return { title: 'Synthetic ECG' };
-  const canonical = ({ seed, duration = 10, ...rest }) => JSON.stringify({ duration, ...rest }, (_, v) =>
+  const canonical = ({ seed, duration = 10, fs = 1000, ...rest }) => JSON.stringify({ duration, fs, ...rest }, (_, v) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
   if (canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
@@ -5263,7 +5316,7 @@ function createECG(options = {}) {
   if (options.seed !== undefined) spec.seed = options.seed;
   if (options.duration !== undefined) spec.duration = options.duration;
   const display = { ...(preset?.display || {}), ...options };
-  const layout = display.layout || '3x4';
+  const layout = display.layout ?? '3x4';
   if (layout === 'strip' && spec.duration === undefined) spec.duration = display.stripDuration ?? 10;
   const ecg = generateECG(spec);
   const meta = caseMetadata(preset, spec);
@@ -5688,7 +5741,7 @@ function displayOpts() {
     layout: ui('layout').value,
     rhythmLeads: leads.length ? leads : ['II'],
     stripLeads: leads.length ? leads : ['II'],
-    rowDuration: Number(ui('rowDuration').value) || 10,
+    rowDuration: ui('rowDuration').value === '' ? 10 : Number(ui('rowDuration').value),
     speed: Number(ui('speed').value),
     gain: Number(ui('gain').value),
     theme: ui('theme').value,

@@ -37,7 +37,7 @@ export function createECG(options = {}) {
   if (options.seed !== undefined) spec.seed = options.seed;
   if (options.duration !== undefined) spec.duration = options.duration;
   const display = { ...(preset?.display || {}), ...options };
-  const layout = display.layout || '3x4';
+  const layout = display.layout ?? '3x4';
   if (layout === 'strip' && spec.duration === undefined) spec.duration = display.stripDuration ?? 10;
   const ecg = generateECG(spec);
   const meta = caseMetadata(preset, spec);

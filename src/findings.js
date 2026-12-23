@@ -169,7 +169,7 @@ function fdRhythm(r, heart, m, single, ev) {
       const origins = [...new Set(ev.pvcs.filter((v) => v.ectopyIndex === index).map((v) => v.focus))];
       if (!origins.length) { out.push('No PVC visible in this interval'); continue; }
       const multi = origins.length > 1;
-      if (!multi && (e.multifocal || e.focus?.length > 1 && Array.isArray(e.focus))) extra = '; only one origin visible';
+      if (!multi && (e.multifocal || (Array.isArray(e.focus) && e.focus.length > 1))) extra = '; only one origin visible';
       out.push(`${multi ? 'Multifocal ' + type.toLowerCase() : type} ${pat}${extra}; origin${multi ? 's' : ''} ${FD_FOCUS(origins)}`.replace(/\s+;/, ';'));
     } else out.push(`${type} ${pat}${extra}`.trim());
   }
@@ -289,7 +289,7 @@ export function describeTracing(ecg) {
   }
   // Lead problems apply to the whole recording
   const lr = ecg.spec && ecg.spec.leadReversal;
-  if (lr && result.length) {
+  if (lr && lr !== 'none' && result.length) {
     const txt = { 'LA-RA': 'Limb lead reversal: left and right arm electrodes swapped (inverted I, P and QRS; aVR and aVL exchanged)', 'LA-LL': 'Limb lead reversal: left arm and left leg electrodes swapped', 'V1V2-high': 'V1–V2 electrodes placed too high (rSr′ and inverted P in V1–V2)' }[lr] || `Lead misplacement (${lr})`;
     result[result.length - 1].groups.push({ name: 'Recording', items: [txt] });
   }

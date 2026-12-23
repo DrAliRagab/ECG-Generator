@@ -53,8 +53,9 @@ export function buildReport(ecg, ctx = {}) {
   const m = ecg.measurements || {};
   const d = ctx.display || {};
   const speed = d.speed ?? 25, gain = d.gain ?? 10;
-  const heart = (ctx.spec && ctx.spec.heart) || {};
-  const formula = QT_FORMULA[(heart.qt && heart.qt.formula) || 'bazett'] || 'Bazett';
+  const spec = ecg.spec ?? ctx.spec ?? {};
+  const heart = spec.heart ?? {};
+  const formula = QT_FORMULA[m.qtcFormula ?? heart.qt?.formula] ?? 'Bazett';
   const sections = [];
 
   // 1. Measurements
@@ -161,8 +162,15 @@ export function buildReport(ecg, ctx = {}) {
       { kind: 'text', text: `Quick rate: ${12 * speed} ÷ large squares between R waves, or count QRS complexes in 10 s × 6. For physical measurements print a true-scale PDF at 100% ("Actual size"). Check that the calibration pulse measures ${gain} mm high.` },
     ],
   });
-
-
+  // Use the normalised input and resolved recording settings, including an
+  // automatically chosen seed. Keep the simulation's derived defaults implicit.
+  sections.push({
+    heading: 'Reproduce this ECG',
+    blocks: [
+      { kind: 'text', text: 'Copy this JSON into the generator’s advanced editor to reproduce the signal. Display settings are listed separately.' },
+      { kind: 'code', text: JSON.stringify({ ...spec, seed: ecg.seed, duration: ecg.duration, fs: ecg.fs }, null, 2) },
+    ],
+  });
 
   return {
     title: ctx.title || 'Synthetic ECG',

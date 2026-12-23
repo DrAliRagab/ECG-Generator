@@ -27,7 +27,7 @@ function checkApp(presets) {
   const af = JSON.stringify({ seed: 7, rhythm: { atrial: { mechanism: 'fibrillation' } } });
   apply(af);
   check(title() === 'Custom ECG' && el('#about').textContent.includes('Atrial fibrillation'), 'custom findings');
-  for (const invalid of ['{', '{"duration":0.1}']) {
+  for (const invalid of ['{', '{"duration":0.1}', '{"noise":{"baseline":"oops"}}']) {
     apply(invalid);
     exportsEnabled(false);
     check(!title() && el('#meta').textContent.startsWith('Error:'), 'clear failed generation');
@@ -63,6 +63,22 @@ function checkApp(presets) {
   check(['V1', 'V2', 'V3', '50 mm/s'].every((s) => paper.includes(s)), 'epsilon wave paper');
   select('normal');
   check(leads.value === 'II' && el('#ecg').textContent.includes('25 mm/s'), 'reset after epsilon wave');
+  // Read the actual report Blob without opening another window or saving a download.
+  const link = el('#btnOpen');
+  link.addEventListener('click', (e) => e.preventDefault());
+  for (const scale of ['actual', 'fit']) {
+    el('#pdfScale').value = scale;
+    link.click();
+    const req = new XMLHttpRequest();
+    req.open('GET', link.href, false);
+    req.send();
+    const report = new DOMParser().parseFromString(req.responseText, 'text/html');
+    const pdf = atob(report.querySelector('#rhPdfData').content.textContent);
+    check(pdf.includes('/Tracing Do') === (scale === 'actual'), 'PDF scale ' + scale);
+    const tracing = el('#ecg svg').innerHTML;
+    apply(report.querySelector('pre').textContent);
+    check(el('#ecg svg').innerHTML === tracing && title() === 'Normal sinus rhythm', 'replay HTML JSON');
+  }
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));
