@@ -8,6 +8,7 @@ import { DEFAULT_HEART, TERRITORIES, FOCI } from '../engine/morphology.js';
 import { DEFAULT_RHYTHM } from '../engine/rhythm.js';
 import { checkedSettings, physiologyFields } from '../engine/phys-profile.js';
 import { validateRecording } from '../engine/phys-recording.js';
+import { validateFocus, validateHeartParameters, validateRhythmParameters } from './parameters.js';
 
 const SPEC_CONDITION_KEYS = [
   'alternans', 'apicalHCM', 'arvc', 'brugada', 'bundgaard', 'crochetage', 'deWinter', 'dextroAxis', 'dextrocardia',
@@ -62,8 +63,7 @@ function specPickName(what, value, valid, aliases = {}) {
   return specBadName(what, value, valid);
 }
 function specCheckKeys(what, obj, valid, aliases = {}) {
-  if (obj === undefined || obj === null) return obj;
-  if (typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`${what} must be an object`);
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`${what} must be an object`);
   const out = {};
   for (const k of Object.keys(obj)) {
     let key = k;
@@ -72,19 +72,19 @@ function specCheckKeys(what, obj, valid, aliases = {}) {
       key = valid.find((v) => v.toLowerCase() === low) ?? (Object.hasOwn(aliases, low) ? aliases[low] : undefined);
       if (key === undefined) specBadName(`${what} option`, k, valid);
     }
-    out[key] = obj[k];
+    if (obj[k] !== undefined) out[key] = obj[k];
   }
   return out;
 }
 function specNum(what, v, { min = -Infinity, max = Infinity, optional = true } = {}) {
-  if (v === undefined || v === null) { if (optional) return; throw new Error(`${what} is required`); }
+  if (v === undefined || v === null) { if (optional && v === undefined) return; throw new Error(`${what} is required`); }
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${what} must be a finite number (got ${JSON.stringify(v)})`);
   if (v < min || v > max) throw new Error(`${what} must be between ${min} and ${max} (got ${v})`);
 }
-const specFocusName = (what, f) => (typeof f === 'object' && f ? f : specPickName(what, f, Object.keys(FOCI)));
+const specFocusName = (what, f) => (typeof f === 'object' ? validateFocus(what,f) : specPickName(what, f, Object.keys(FOCI)));
 
 function specCheckHeart(h, where) {
-  if (h === undefined || h === null) return h;
+  if (h === undefined) return h;
   const out = specCheckKeys(`${where}heart`, h, Object.keys(DEFAULT_HEART));
   for (const g of ['p', 'qrs', 't', 'st', 'qt', 'u']) if (out[g] !== undefined) out[g] = specCheckKeys(`${where}heart.${g}`, out[g], Object.keys(DEFAULT_HEART[g]));
   if (out.p) { specNum('heart.p.axis', out.p.axis, { min: -360, max: 360 }); specNum('heart.p.amplitude', out.p.amplitude, { min: 0, max: 5 }); specNum('heart.p.duration', out.p.duration, { min: 40, max: 250 }); if (out.p.morphology !== undefined) out.p.morphology = specPickName('P morphology', out.p.morphology, SPEC_P_MORPH); }
@@ -107,11 +107,12 @@ function specCheckHeart(h, where) {
       if (k === 'wellens') { if (typeof v === 'string') out.conditions.wellens = specPickName('Wellens type', v.toUpperCase(), ['A', 'B']); else throw new Error('heart.conditions.wellens must be true, \'A\' or \'B\''); continue; }
       if (k === 'brugada' && ![1, 2].includes(v)) throw new Error('heart.conditions.brugada must be true, 1 or 2');
       if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`heart.conditions.${k} must be true/false or a finite number (got ${JSON.stringify(v)})`);
+      specNum(`${where}heart.conditions.${k}`,v,{min:k==='dextroAxis'?-360:0,max:k==='dextroAxis'?360:10});
     }
   }
-  if (out.infarcts !== undefined && out.infarcts !== null) {
+  if (out.infarcts !== undefined) {
     if (!Array.isArray(out.infarcts)) throw new Error('heart.infarcts must be an array');
-    out.infarcts = out.infarcts.map((mi) => {
+    out.infarcts = Array.from(out.infarcts,(mi) => {
       const m = specCheckKeys('infarct', mi, ['territory', 'stage', 'size', 'qWaves', 'pseudo', 'pattern']);
       if (m.territory === undefined) throw new Error(`infarct needs a territory (valid: ${Object.keys(TERRITORIES).join(', ')})`);
       m.territory = specPickName('infarct territory', m.territory, Object.keys(TERRITORIES), SPEC_TERRITORY_ALIASES);
@@ -124,11 +125,12 @@ function specCheckHeart(h, where) {
       return m;
     });
   }
+  validateHeartParameters(out,where+'heart');
   return out;
 }
 
 function specCheckRhythm(r, where) {
-  if (r === undefined || r === null) return r;
+  if (r === undefined) return r;
   const out = specCheckKeys(`${where}rhythm`, r, Object.keys(DEFAULT_RHYTHM));
   for (const g of ['atrial', 'av', 'escape', 'ventricular', 'pacing']) {
     if (out[g] !== undefined) out[g] = specCheckKeys(`${where}rhythm.${g}`, out[g], [...Object.keys(DEFAULT_RHYTHM[g]), ...(g === 'av' ? SPEC_AV_EXTRA_KEYS : [])]);
@@ -141,14 +143,12 @@ function specCheckRhythm(r, where) {
     // "flutter at 250/min" written with the generic rate field means the flutter rate
     if (a.mechanism === 'flutter' && a.flutterRate === undefined && a.rate >= 180) a.flutterRate = a.rate;
     if (a.flutterType !== undefined) a.flutterType = specPickName('flutter type', a.flutterType, ['typical', 'reverse']);
-    specNum('rhythm.atrial.pAxis', a.pAxis, { min: -360, max: 360 });
+    if (a.pAxis !== null) specNum('rhythm.atrial.pAxis', a.pAxis, { min: -360, max: 360 });
   }
   const av = out.av;
   if (av) {
     if (av.block !== undefined) av.block = av.block === false ? 'none' : specPickName('AV block', av.block, SPEC_AV_BLOCKS, SPEC_AV_ALIASES);
     specNum('rhythm.av.pr', av.pr, { min: 60, max: 600 });
-    specNum('rhythm.av.ratio', av.ratio, { min: 1, max: 12 });
-    specNum('rhythm.av.cycle', av.cycle, { min: 2, max: 12 });
     specNum('rhythm.av.afRate', av.afRate, { min: 20, max: 300 });
   }
   const e = out.escape;
@@ -171,18 +171,19 @@ function specCheckRhythm(r, where) {
     specNum('rhythm.pacing.avDelay', p.avDelay, { min: 40, max: 400 });
     for (const key of ['captureFailure', 'senseFailure']) specNum(`rhythm.pacing.${key}`, p[key], { min: 0, max: 1 });
   }
-  if (out.ectopy !== undefined && out.ectopy !== null) {
+  if (out.ectopy !== undefined) {
     if (!Array.isArray(out.ectopy)) throw new Error('rhythm.ectopy must be an array');
-    out.ectopy = out.ectopy.map((rule) => {
+    out.ectopy = Array.from(out.ectopy,(rule) => {
       const x = specCheckKeys('ectopy rule', rule, SPEC_ECTOPY_KEYS);
       if (x.type === undefined) throw new Error(`ectopy rule needs a type (valid: ${SPEC_ECTOPY_TYPES.join(', ')})`);
       x.type = specPickName('ectopy type', x.type, SPEC_ECTOPY_TYPES);
       if (x.pattern !== undefined) x.pattern = specPickName('ectopy pattern', x.pattern, SPEC_ECTOPY_PATTERNS);
-      if (x.focus !== undefined) x.focus = Array.isArray(x.focus) ? x.focus.map((f) => specFocusName('ectopic focus', f)) : specFocusName('ectopic focus', x.focus);
+      if (x.focus !== undefined) x.focus = Array.isArray(x.focus) ? Array.from(x.focus,(f) => specFocusName('ectopic focus', f)) : specFocusName('ectopic focus', x.focus);
       specNum('ectopy probability', x.probability, { min: 0, max: 1 });
       return x;
     });
   }
+  validateRhythmParameters(out,where+'rhythm');
   return out;
 }
 
@@ -197,6 +198,7 @@ export function checkSpec(spec = {}) {
   if (out.physiology?.blockSide && !out.physiology.blockRate) throw new Error('Set physiology.blockRate to enable rate-dependent block');
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
+  if (out.fs !== undefined && !Number.isInteger(out.fs)) throw Error('fs must be an integer');
   if (out.recording !== undefined) out.recording = validateRecording(out.recording,out.duration ?? 10,out.fs ?? 1000);
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');
   out.heart = specCheckHeart(out.heart, '');
@@ -216,7 +218,7 @@ export function checkSpec(spec = {}) {
   }
   if (out.segments !== undefined && out.segments !== null) {
     if (!Array.isArray(out.segments)) throw new Error('segments must be an array');
-    out.segments = out.segments.map((s, i) => {
+    out.segments = Array.from(out.segments,(s, i) => {
       const g = specCheckKeys(`segment ${i + 1}`, s, SPEC_SEGMENT_KEYS);
       specNum(`segment ${i + 1} duration`, g.duration, { min: 0.2, max: 600 });
       g.heart = specCheckHeart(g.heart, `segment ${i + 1} `);

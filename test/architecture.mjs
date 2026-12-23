@@ -150,3 +150,46 @@ test('reject malformed rendering options before drawing any cells in every forma
     for (const draw of [renderSVG,renderPDF,renderReportHTML]) assert.throws(()=>draw(ecg,options),undefined,JSON.stringify(options));
   }
 });
+
+test('validate rhythm and heart fields in both global and segment overrides', () => {
+  for (const {spec} of PRESETS) checkSpec(spec);
+  const bad = [
+    {heart:{qrs:{axis:null}}}, {heart:{conditions:{tca:1e10}}}, {heart:{conditions:{dextroAxis:361}}},
+    {heart:{hypertrophy:{lvh:-1}}}, {heart:{conduction:{lafb:NaN}}}, {heart:{conduction:{lbbb:1}}},
+    {heart:{t:{inverted:'no'}}}, {heart:{infarcts:[{territory:'anterior',pseudo:1}]}},
+    ...[[0,0],[0,0,Infinity],{mv:NaN},{mv:1e8},{other:0},'60'].map(vector=>({heart:{st:{vector}}})),
+    ...[{rsa:Infinity},{variability:-1},{exitBlock:1.5},{respRate:NaN},{fibFrequency:0},{flutterAmplitude:-1},
+      {pause:{duration:0}},{pause:{probability:2}},{pause:{unknown:0}},{pause:false},{foci:[]},{foci:'a'},{foci:[NaN]}]
+      .map(atrial=>({rhythm:{atrial}})),
+    ...[{ratio:1.5},{cycle:2.5},{erp:-1},{increment:NaN},{dropProbability:2},{afIrregularity:100}]
+      .map(av=>({rhythm:{av}})),
+    ...[{runLength:Infinity},{runLength:1.5},{runRate:0},{coupling:-1},{focus:[]},{focus:{axis:40}},
+      {focus:[{axis:1,anterior:0,width:-1}]},{focusAxis:361},{pAxis:null},{aberrancy:'yes'},{ensure:0}]
+      .map(x=>({rhythm:{ectopy:[{type:'PVC',...x}]}})),
+    {rhythm:{ventricular:{vfAmplitude:NaN}}},{rhythm:{pacing:{spikeAmplitude:-1}}},{rhythm:{escape:{retrogradeP:1}}},
+  ];
+  for (const input of bad) {
+    assert.throws(()=>checkSpec(input),Error,JSON.stringify(input));
+    assert.throws(()=>checkSpec({segments:[{},input]}),Error,JSON.stringify(input));
+  }
+  assert.throws(()=>checkSpec({fs:250.1}),/integer/);
+  assert.throws(()=>generateECG({}, {includeVector:1}),/includeVector/);
+  assert.throws(()=>checkSpec({segments:[null]}),/segment 1/);
+  assert.throws(()=>checkSpec({segments:[{},{rhythm:{atrial:{rsa:2}}}]}),/segment 2 rhythm.atrial.rsa/);
+  const focus = {axis:-45,anterior:0,width:180};
+  const spec = {rhythm:{atrial:{foci:[-30,40],pause:{ensure:false}},ectopy:[{type:'PVC',focus,aberrancy:'auto'}]},
+    heart:{conduction:{lafb:false},conditions:{dextroAxis:20},st:{vector:true}}};
+  assert.deepEqual(checkSpec(spec),spec);
+});
+
+test('raw waves need finite timings, positive widths and a single valid output', () => {
+  const g = {type:'g',t:45,sl:10,sr:20,v:[0,.1,0],tag:'custom',cusp:.2};
+  const p = {type:'p',t0:70,t1:120,e0:3,e1:8,leads:{I:.1,II:.2}};
+  const spec = extraComponents=>({heart:{extraComponents}});
+  for (const x of [null,[],{...g,type:'x'},{...g,tag:1},{...g,sl:0},{...g,cusp:-1},{...g,t:NaN},
+    {...g,v:[1,2]},{...p,t1:40},{...p,e0:-1},{...p,leads:{}},{...p,leads:{V7:.2}},
+    {...p,leads:{II:Infinity}},{...p,v:g.v}]) assert.throws(()=>checkSpec(spec([x])),/extraComponents/);
+  for (const x of [{},Array(129).fill(g)]) assert.throws(()=>checkSpec(spec(x)),/128/);
+  const e = generateECG(spec([g,p]));
+  for (const lead of Object.values(e.leads)) assert.ok(lead.every(Number.isFinite));
+});

@@ -15,6 +15,7 @@ import { chestPlacement, disturbRecording, recordingChain } from './phys-recordi
 export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
 export function generateECG(spec = {}, { includeVector = false } = {}) {
+  if (typeof includeVector !== 'boolean') throw Error('includeVector must be boolean');
   spec = checkSpec(spec); // unknown or misspelled options throw instead of being silently ignored
   const fs = spec.fs ?? 1000;
   const duration = spec.duration ?? 10;
