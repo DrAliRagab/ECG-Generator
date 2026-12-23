@@ -47,6 +47,8 @@ test('criteria reject missing features even when preset identity is retained',()
 
 test('seed regressions: complete PVCs and runs, capture failure, slow AF and mixed VVI',()=>{
   for (const [id,seed] of [['pvc-multifocal',43],['nsvt',46],['nsvt',66],['nsvt',74],
+    ['pvc-interpolated',50],['pvc-interpolated',54],['pvc-interpolated',65],['pvc-interpolated',93],
+    ['r-on-t',51],['r-on-t',94],
     ['pacing-fail-capture',23],['af-slow',77],['paced-vvi',6],['asystole',17],['vf-fine',3]]) {
     const p=getPreset(id);
     const ecg=generateECG({...p.spec,seed});
@@ -63,7 +65,7 @@ test('capture failure teaching intervention is opt-in and respects a zero probab
     assert.throws(()=>checkTeachingCase(p,run(overrides)),/missing visible ventricular spike/);
   }
   assert.throws(()=>run({ensureCaptureFailure:1}),/ensureCaptureFailure/);
-  for (const id of ['af-slow','pacing-fail-capture','pvc-couplet','pvc-multifocal','nsvt']) {
+  for (const id of ['af-slow','pacing-fail-capture','pvc-couplet','pvc-multifocal','nsvt','r-on-t','pvc-interpolated']) {
     assert.ok(getPreset(id).version>=2);
   }
 });

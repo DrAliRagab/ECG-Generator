@@ -444,7 +444,10 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
           if (t + coupling + i * runRR >= 0) planned.add(focus);
         }
         pendingV.push({
-          rule, segment: seg.index, seriesStart: t + coupling,
+          rule, segment: seg.index,
+          // Interpolation and an early impulse on the T wave are only
+          // recognisable if the preceding complex is also on the paper.
+          contextStart: rule.interpolated || coupling<st.lastQT ? t : t + coupling,
           t: t + coupling + i * runRR,
           kind: rule.type === 'PJC' ? 'junctional' : 'ventricular',
           focus,
@@ -677,7 +680,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
           const multi = requireMultiple.has(seg.index) && p.rule.type === 'PVC' &&
             Array.isArray(p.rule.focus) && new Set(p.rule.focus).size > 1;
           // The tail of a warm-up run or couplet cannot demonstrate the series.
-          if (p.seriesStart>=0 && (!multi || seen.size >= 2)) st.shown.add(p.rule);
+          if (p.contextStart>=0 && (!multi || seen.size >= 2)) st.shown.add(p.rule);
         }
         // an impulse that reaches refractory ventricles did not conduct: keep it out of the PR statistics
         if (!done && p.atrialRef) p.atrialRef.conducted = false;

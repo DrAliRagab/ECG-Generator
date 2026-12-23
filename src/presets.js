@@ -7,6 +7,7 @@ import { DIAGNOSES } from './litfl.js';
 // teaching content, simulation or paper defaults change. Legacy saves are v1.
 const presetRevisions = new Map([
   ['af-slow',2], ['pacing-fail-capture',2], ['nsvt',2], ['pvc-couplet',2], ['pvc-multifocal',2],
+  ['pvc-interpolated',2], ['r-on-t',2],
 ]);
 const P = (id, name, category, spec, display = {}, description = '') => ({
   id, version:presetRevisions.get(id) ?? 1, name, category, spec, display, description,
