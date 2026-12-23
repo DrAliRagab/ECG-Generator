@@ -16,7 +16,7 @@ export function editorLevel(group, key) {
 
 export const editorHelp = {
   'Display':'Speed sets the horizontal scale (mm/s). Gain sets the vertical scale (mm/mV). Keep the seed fixed to compare edits on the same simulated case.',
-  'Atria & sinus node':'Atrial rate controls sinus and ectopic firing. For atrial fibrillation use AF ventricular rate under AV conduction. For flutter use Flutter rate.',
+  'Atria & sinus node':'Atrial rate sets the firing rate in bpm. For AF, set the ventricular rate under AV conduction.',
   'AV conduction':'PR is the time from the start of P to the start of QRS. Block can delay conduction or prevent an impulse reaching the ventricles. Escape settings control the backup pacemaker.',
   'Ventricular rhythm':'Override starts an independent ventricular or junctional rhythm. Its rate and focus control the timing and origin of those beats.',
   'Ectopic beats':'PVCs originate in the ventricles. PACs and PJCs arise earlier in the conduction system. Coupling up to 2 is a fraction of the cycle; larger values are milliseconds.',

@@ -4,39 +4,29 @@ import { toolText } from './tools.js';
 export function setupWorkspace(state, setPanel, phone) {
   const get = id=>document.getElementById(id);
   const paper = get('paperView'), ecg = get('ecg'), full = get('fullScreen');
-  const learn = get('learnTools'), toggle = get('learnToggle');
-  const tools = [...document.querySelectorAll('#toolButtons button[data-tool]')];
-  function menu(open) {
-    toggle.setAttribute('aria-expanded',String(open));
-    learn.hidden = !open;
-  }
-  toggle.onclick = ()=>menu(learn.hidden);
-  document.addEventListener('click',e=>{ if (!get('learnMenu').contains(e.target) || e.target.dataset.tool) menu(false); });
-  get('learnMenu').onfocusout = e=>{ if (e.relatedTarget && !get('learnMenu').contains(e.relatedTarget)) menu(false); };
-  get('toolButtons').append(get('openLibrary'));
-  get('homeView').onclick = ()=>{ document.querySelector('.view').scrollTop=0; get('preset').focus(); };
   get('mobilePanel').onclick = ()=>setPanel(false,false);
   get('mobileLibrary').onclick = ()=>get('openLibrary').click();
-  get('mobileTools').onclick = ()=>get('toolsMenu').showModal();
+  get('openTools').onclick = get('mobileTools').onclick = ()=>get('toolsMenu').showModal();
   get('closeMenu').onclick = ()=>get('toolsMenu').close();
-  for (const tool of [...tools,get('btnGen')]) {
-    const b = document.createElement('button');
-    b.textContent = tool.dataset.tool || 'Generate';
-    if (tool.dataset.tool) b.dataset.launch = tool.dataset.tool;
-    else b.onclick = ()=>{ get('toolsMenu').close(); tool.click(); };
-    get('toolsGrid').append(b);
-  }
-  for (const button of document.querySelectorAll('[data-launch]')) button.onclick = ()=>{
-    get('toolsMenu').close();
-    tools.find(t=>t.dataset.tool===button.dataset.launch).click();
-  };
+  get('menuGenerate').onclick = ()=>{ get('toolsMenu').close(); get('btnGen').click(); };
+  get('mobileExport').onclick = ()=>get('exportMenu').showModal();
+  get('closeExport').onclick = ()=>get('exportMenu').close();
+  const bar = get('mainBar'), controls = get('paperControls');
+  bar.append(controls);
   const styleGroup = get('actual').parentElement;
-  const compact = matchMedia('(max-width:540px)');
-  function placeStyle() {
-    (compact.matches ? get('mobilePaper') : get('mainBar')).append(styleGroup);
+  const exports = get('btnSvg').parentElement, divider = exports.nextElementSibling;
+  function placeControls() {
+    if (phone()) {
+      get('mobilePaper').append(styleGroup);
+      get('exportMenu').append(exports);
+    } else {
+      get('exportMenu').close();
+      divider.before(exports);
+      divider.after(styleGroup);
+    }
   }
-  placeStyle();
-  compact.addEventListener('change',placeStyle);
+  placeControls();
+  matchMedia('(max-width:900px)').addEventListener('change',placeControls);
   get('openHelp').onclick = ()=>get('shortcuts').showModal();
   get('closeHelp').onclick = ()=>get('shortcuts').close();
   try { get('disableKeys').checked = localStorage.getItem('ecg.disableKeys')==='1'; } catch {}
@@ -86,10 +76,13 @@ export function setupWorkspace(state, setPanel, phone) {
     scaleTo(pinch.unit*distance(e.touches),pinch.x,pinch.y);
   },{passive:false});
   function expanded(on) {
+    if (on) paper.prepend(controls);
+    else bar.append(controls);
     paper.classList.toggle('expanded',on);
     for (const el of document.querySelectorAll('header,aside,#quickBar,.view > :not(#paperView)')) el.inert=on;
     full.setAttribute('aria-pressed',String(on));
-    full.textContent = on ? 'Exit full screen' : 'Full screen';
+    full.title = on ? 'Exit full screen' : 'Full screen';
+    full.setAttribute('aria-label',full.title);
     if (!on) setPanel(phone() || state.desktopCollapsed,false);
     full.focus({preventScroll:true});
   }
@@ -112,7 +105,6 @@ export function setupWorkspace(state, setPanel, phone) {
     const drawer = phone() && !document.querySelector('main').classList.contains('collapsed');
     if (key==='escape') {
       if (focused) full.click();
-      else if (!learn.hidden) { menu(false); toggle.focus(); }
       else if (drawer) setPanel(true,false);
       return;
     }
@@ -132,7 +124,7 @@ export function setupWorkspace(state, setPanel, phone) {
     }
     if (drawer) return;
     const action = {f:full,'+':get('zoomIn'),'=':get('zoomIn'),'-':get('zoomOut'),'0':get('fitPaper'),
-      ...(!focused && {m:tools.find(t=>t.dataset.tool==='Measure'),l:get('openLibrary'),'?':get('openHelp')})}[key];
+      ...(!focused && {m:document.querySelector('[data-tool="Measure"]'),l:get('openLibrary'),'?':get('openHelp')})}[key];
     if (action) { e.preventDefault(); action.click(); }
   });
 

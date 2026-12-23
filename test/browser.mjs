@@ -87,8 +87,15 @@ function checkApp(presets) {
   };
   const press = (target,key,opts={}) => target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...opts}));
   const named = field => field.getAttribute('aria-label') || [...field.labels].some(l=>l.textContent.trim());
-  const beforeSettings = el('#json').value;
   check(el('#editorMode').value==='Basic' && el('#json').closest('details').hidden,'basic mode');
+  const hiddenRate = path=>el(`[data-path="rhythm.${path}"]`).closest('.row').hidden;
+  check(hiddenRate('atrial.flutterRate') && hiddenRate('av.afRate') && hiddenRate('ventricular.rate'),'hide inactive basic rates');
+  select('af');
+  check(hiddenRate('atrial.rate') && !hiddenRate('av.afRate'),'show AF rate');
+  select('flutter-2to1');
+  check(!hiddenRate('atrial.flutterRate') && hiddenRate('atrial.rate'),'show flutter rate');
+  select('normal');
+  const beforeSettings = el('#json').value;
   change('#editorMode','Intermediate');
   check(!el('#btnAddMI').closest('details').hidden && el('#json').closest('details').hidden,'intermediate');
   if (el('main').classList.contains('collapsed')) el('#btnPanel').click();
@@ -447,6 +454,13 @@ function checkLayout() {
     }
   };
   const small = innerWidth<=900;
+  check(!el('header h1 svg,header img,header nav'),'text-only header');
+  check(!/shadow|gradient\(/i.test(el('style').textContent),'flat interface');
+  check(getComputedStyle(el('header')).backgroundColor==='rgb(29, 29, 31)','charcoal header');
+  for (const theme of ['light','dark']) {
+    if (document.documentElement.dataset.theme!==theme) el('#btnTheme').click();
+    check(getComputedStyle(document.body).backgroundColor===(theme==='light'?'rgb(243, 241, 238)':'rgb(20, 20, 22)'),'neutral '+theme);
+  }
   fits('html'); fits('header'); fits('.view'); fits('#paperView');
   const paper = el('#ecg'), svg = paper.innerHTML;
   check(el('#metrics dd')?.textContent.includes('72'),'initial rate');
@@ -458,7 +472,13 @@ function checkLayout() {
   el('[aria-controls=findingsView]').click();
   check(el('#modelFindings').textContent.length>0,'findings');
   if (small) {
-    touch('#quickBar button,#paperControls button:not([data-launch]),#preset,#mainBar .ibtn:has(.fmt),#openCases');
+    touch('#quickBar button,#paperControls button,#preset,#undo,#redo,#openCases');
+    check(el('#mainBar').clientHeight===44,'single toolbar row');
+    fits('#mainBar');
+    el('#mobileExport').click();
+    fits('#exportMenu'); touch('#exportMenu .ibtn');
+    check(el('#exportMenu #btnOpen').hasAttribute('href'),'mobile report');
+    el('#closeExport').click();
     check(paper.scrollWidth>=719,'readable tracing width');
     el('#mobilePanel').click();
     check(el('.view').inert && document.activeElement===el('#editorClose'),'drawer focus');
@@ -472,20 +492,21 @@ function checkLayout() {
     el('#mobileLibrary').click();
     fits('#library'); touch('.star,.caseChoice');
     el('#closeLibrary').click();
-    for (const b of document.querySelectorAll('#toolsGrid [data-launch]')) {
+    check(document.querySelectorAll('#toolButtons [data-tool]').length===9,'all tools available');
+    for (const b of document.querySelectorAll('#toolButtons [data-tool]')) {
       el('#mobileTools').click();
-      fits('#toolsMenu'); touch('#toolsGrid button');
+      fits('#toolsMenu'); touch('#toolButtons button');
       b.click();
-      check(el('#training').open && !el('#toolsMenu').open && el('#toolTitle').textContent===b.dataset.launch,b.dataset.launch);
+      check(el('#training').open && !el('#toolsMenu').open && el('#toolTitle').textContent===b.dataset.tool,b.dataset.tool);
       fits('#training');
       el('#closeTool').click();
-      check(!el('#toolBody').childElementCount,'cleanup '+b.dataset.launch);
+      check(!el('#toolBody').childElementCount,'cleanup '+b.dataset.tool);
     }
   } else {
-    el('#learnToggle').click();
-    check(!el('#learnTools').hidden,'Learn opens');
-    press('Escape');
-    check(el('#learnTools').hidden,'Learn closes');
+    el('#openTools').click();
+    check(el('#toolsMenu').open && el('#mainBar #btnSvg'),'desktop tools and exports');
+    el('#closeMenu').click();
+    check(!el('#toolsMenu').open,'Tools closes');
   }
   press('0');
   check(paper.scrollWidth<=paper.clientWidth+1,'fit');

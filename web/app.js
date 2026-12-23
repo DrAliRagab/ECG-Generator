@@ -340,6 +340,7 @@ function specToUi() {
   $('#segWarn').style.display = state.spec.segments ? 'block' : 'none';
   renderInfarcts();
   $('#json').value = JSON.stringify(state.spec, null, 2);
+  state.refreshSettings();
 }
 
 const ui = (name) => $(`[data-ui="${name}"]`);
@@ -460,7 +461,7 @@ function showAbout(ecg) {
 }
 
 function setExports(enabled) {
-  for (const button of $$('[data-tool],[data-launch]')) button.disabled = !enabled;
+  for (const button of $$('[data-tool],#mobileExport')) button.disabled = !enabled;
   for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
   const link = $('#btnOpen');
   link.setAttribute('aria-disabled', String(!enabled));
@@ -687,8 +688,8 @@ function setupTraining() {
     const button = document.createElement('button');
     button.dataset.tool = name;
     button.textContent = name;
-    button.onclick = () => open(name);
-    $(['Quiz','Monitor','Compare'].includes(name)?'#toolButtons':'#learnTools').append(button);
+    button.onclick = () => { $('#toolsMenu').close(); open(name); };
+    $('#toolButtons').append(button);
   }
   $('#closeTool').onclick = close;
   dialog.oncancel = e => { e.preventDefault(); close(); };
@@ -706,7 +707,7 @@ function init() {
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
-  setupSettings($('#panel'));
+  state.refreshSettings = setupSettings($('#panel'));
   state.updateWorkspace = setupWorkspace(state,setPanelCollapsed,isPhone);
   $('#panel').addEventListener('input', (event) => {
     if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {

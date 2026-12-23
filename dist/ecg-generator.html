@@ -7,16 +7,16 @@
 <style>
   :root { --bg:#f3f1ee; --panel:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e3e0db; --accent:#b3261e; --accent2:#7a1913;
     --field:#fff; --fieldline:#d6d2cc; --btn:#fff; --btnline:#cfcac3; --strong:#333; --soft:#f6e7e5; --mark:#ffe08a;
-    --warnbg:#fff4e5; --warnline:#f3d19c; --card:#fff; --cardline:#ddd; --shadow:#0002; color-scheme: light; }
+    --warnbg:#fff4e5; --warnline:#f3d19c; --card:#fff; --cardline:#ddd; color-scheme: light; }
   /* dark theme: UI chrome only; the ECG itself keeps its chosen paper colour (use Paper → monitor for a dark trace) */
   html[data-theme=dark] { --bg:#141416; --panel:#1c1c1f; --ink:#e8e6e3; --muted:#9a9aa2; --line:#2e2e33; --accent:#e0574d; --accent2:#c23d33;
     --field:#232327; --fieldline:#3a3a40; --btn:#26262b; --btnline:#3d3d44; --strong:#d6d4d0; --soft:#3a2523; --mark:#8a6d1a;
-    --warnbg:#3a2e17; --warnline:#6b5428; --card:#1f1f23; --cardline:#34343a; --shadow:#0008; color-scheme: dark; }
+    --warnbg:#3a2e17; --warnline:#6b5428; --card:#1f1f23; --cardline:#34343a; color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin:0; font:13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
   header { display:flex; align-items:center; gap:14px; padding:10px 18px; background:#1d1d1f; color:#fff; }
   header h1 { font-size:16px; margin:0; font-weight:650; letter-spacing:.2px; }
-  header .tag { font-size:11px; color:#f2b8b5; border:1px solid #f2b8b544; padding:2px 8px; border-radius:20px; }
+  header .tag { font-size:12px; color:#ccc; }
   header .spacer { flex:1; }
   header button { background:#fff1; color:#fff; border:1px solid #fff3; }
   main { display:grid; grid-template-columns: 340px 1fr; height: calc(100vh - 46px); }
@@ -53,7 +53,7 @@
   button.primary:hover { background:var(--accent2); }
   .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
   .toolbar .meta { color:var(--muted); font-size:12px; margin-left:auto; }
-  #ecg { background:#fff; box-shadow:0 1px 4px var(--shadow); border-radius:4px; overflow:auto; }
+  #ecg { background:#fff; border:1px solid var(--line); border-radius:4px; overflow:auto; }
   #ecg svg { display:block; width:100%; height:auto; }
   #ecg.actual svg { width:auto; }
   .note { font-size:11.5px; color:var(--muted); margin:6px 0; }
@@ -105,7 +105,7 @@
   #training :is(select,input) { width:auto; max-width:100% }
   #training input[type=number] { width:95px }
   #training output { display:block; font-weight:600; min-height:2em; font-variant-numeric:tabular-nums }
-  .sheet { max-height:62dvh; overflow:auto; box-shadow:0 1px 4px var(--shadow); margin-bottom:12px }
+  .sheet { max-height:62dvh; overflow:auto; border:1px solid var(--line); margin-bottom:12px }
   .sheet svg { display:block; width:100%; height:auto; user-select:none }
   #training button:hover, #toolButtons button:hover { border-color:var(--accent) }
   #scrim { display:none; }
@@ -115,8 +115,8 @@
     header .tag { display:none; }
     main, main.collapsed { display:block; height:auto; }
     aside { position:fixed; z-index:35; top:52px; bottom:0; left:0; width:min(88vw, 380px); max-height:none;
-      transform:translateX(0); transition:transform .2s ease; box-shadow:4px 0 18px var(--shadow); padding-bottom:60px; }
-    main.collapsed > aside { display:block; transform:translateX(-105%); box-shadow:none; visibility:hidden; transition:transform .2s ease, visibility 0s .2s; }
+      transform:translateX(0); transition:transform .2s ease; padding-bottom:60px; }
+    main.collapsed > aside { display:block; transform:translateX(-105%); visibility:hidden; transition:transform .2s ease, visibility 0s .2s; }
     #scrim { display:block; position:fixed; z-index:30; inset:52px 0 0 0; background:#0006; }
     main.collapsed #scrim { display:none; }
     section.view { padding:12px 10px 24px; }
@@ -132,7 +132,7 @@
   .psearch input { width:100%; padding:7px 9px; border:1px solid var(--btnline); border-radius:7px; font:inherit; background:var(--field); color:var(--ink); }
   .psearch input:focus { outline:2px solid #b3261e55; border-color:var(--accent); }
   #presetResults { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 3px); max-height:360px; overflow:auto; margin:0; padding:4px; list-style:none;
-    background:var(--panel); border:1px solid var(--fieldline); border-radius:8px; box-shadow:0 6px 18px var(--shadow); }
+    background:var(--panel); border:1px solid var(--fieldline); border-radius:6px; }
   #presetResults li { padding:6px 8px; border-radius:6px; cursor:pointer; }
   #presetResults li .n { font-weight:600; }
   #presetResults li .c { color:var(--muted); font-size:11px; margin-left:6px; }
@@ -148,12 +148,12 @@
   .seg { display:inline-flex; align-items:center; border:1px solid var(--btnline); border-radius:7px; overflow:hidden; background:var(--btn); }
   .seg button { display:inline-flex; align-items:center; border:0; border-left:1px solid var(--btnline); border-radius:0; padding:7px 9px; background:transparent; }
   .seg button:first-child { border-left:0; }
-  .seg .sw { box-shadow:0 0 0 1px #8888; }
   .seg button[aria-checked=true] { background:var(--soft); }
-  .seg button[aria-checked=true] .sw { box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+  .seg button[aria-checked=true] .sw { outline:2px solid var(--accent); outline-offset:2px }
   .seg button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   [hidden] { display:none !important }
-  :focus-visible { outline:3px solid #247ad3; outline-offset:3px }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  header :focus-visible { outline-color:white }
   #panel .editorHeader { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:15px 0 8px; font-weight:650; font-size:15px }
   #editorMode { width:auto; font-size:13px }
   #settingSearch { padding:8px; background:var(--field); color:var(--ink); width:100%; font:inherit; border:1px solid var(--fieldline); border-radius:7px }
@@ -180,8 +180,8 @@
     #panel .row:has(.pair) > *, #panel .triple > :first-child { grid-column:1/-1 }
   }
   @media(prefers-reduced-motion:reduce) { *,*::before { transition:none !important } }
-  .workspaceDialog { background:var(--panel); color:var(--ink); padding:0 18px 18px; border:1px solid var(--line); border-radius:14px; width:min(1120px,96vw); max-width:none; max-height:92dvh; overscroll-behavior:contain }
-  .workspaceDialog::backdrop { background:#10161fc4 }
+  .workspaceDialog { background:var(--panel); color:var(--ink); padding:0 18px 18px; border:1px solid var(--line); border-radius:10px; width:min(1120px,96vw); max-width:none; max-height:92dvh; overscroll-behavior:contain }
+  .workspaceDialog::backdrop { background:#0008 }
   .dialogBar { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:12px; padding:12px 0; background:var(--panel); border-bottom:1px solid var(--line) }
   .dialogBar h2 { font-size:18px; margin:0 auto 0 0 }
   .workspaceDialog input[type=search] { padding:8px; font:inherit; background:var(--field); color:var(--ink); border:1px solid var(--fieldline); border-radius:7px; min-width:0; flex:1 1 220px }
@@ -193,7 +193,7 @@
   .caseChoice:hover { border-color:var(--accent) }
   .caseChoice strong,.caseCategory { padding-right:32px }
   .caseCategory { color:var(--muted); font-size:12px }
-  .caseChoice svg { margin-top:auto; width:100%; color:var(--ink); background:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px); background-size:12px 12px }
+  .caseChoice svg { margin-top:auto; width:100%; color:var(--ink) }
   .star { position:absolute; right:2px; top:2px; width:44px; height:44px; padding:0; font-size:22px; background:transparent; border:0 }
   .star[aria-pressed=true] { color:var(--accent) }
   @media(max-width:600px) {
@@ -212,56 +212,44 @@
   #cases p { overflow-wrap:anywhere }
   button:disabled { opacity:.5; cursor:default }
   /* Workspace */
-  :root { --bg:#f1f4f7; --ink:#18273a; --muted:#526377; --line:#dde3ea; --btnline:#c9d3df; --fieldline:#c6d0da; --accent:#006c67; --accent2:#005653; --soft:#e0f3f1; --strong:#26384d }
-  html[data-theme=dark] { --bg:#111821; --panel:#192330; --btn:#212e3f; --field:#14202e; --ink:#edf4fc; --muted:#b2c0d0; --line:#324153; --btnline:#46566a; --fieldline:#4d6074; --accent:#62d6c6; --accent2:#00615a; --soft:#153e42; --strong:#f0f6fb; --card:#192330; --cardline:var(--line) }
-  html[data-theme=dark] :is(button.primary,.ibtn[aria-pressed=true]) { background:#05726b; border-color:#19827a }
-  header { height:60px; background:#132238; gap:12px; position:relative; z-index:25 }
-  header h1 { display:flex; align-items:center; gap:9px; letter-spacing:-.4px; font-size:18px; white-space:nowrap }
-  .brandIcon { width:32px; height:32px; flex:none }
-  header .tag { color:#bed0e4; border:0; padding:0; font-size:11px }
+  header { height:50px; padding-block:8px; gap:10px }
+  header h1 { white-space:nowrap }
   header .ibtn { flex:none }
-  main { height:calc(100dvh - 60px); grid-template-columns:350px minmax(0,1fr) }
+  main { height:calc(100dvh - 50px); grid-template-columns:340px minmax(0,1fr) }
   main.collapsed { grid-template-columns:minmax(0,1fr) }
-  section.view { padding:16px 20px 30px; min-width:0 }
-  #panel { padding-inline:16px }
-  .psearch input:focus { outline-color:var(--accent) }
-  #toolButtons { display:flex; align-items:center; gap:3px; margin-left:18px }
-  #toolButtons>button,#learnToggle { border:0; color:#d3dfed; background:transparent; font-weight:550; padding:9px 12px }
-  #toolButtons>button:is([aria-current],:hover),#learnToggle:hover { color:white; background:#ffffff18 }
-  #toolButtons>button[aria-current] { box-shadow:inset 0 -2px #60dace }
-  #learnMenu { position:relative }
-  #learnTools { position:absolute; top:calc(100% + 6px); left:0; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px; box-shadow:0 6px 24px #07132130; width:215px }
-  #learnTools button { width:100%; text-align:left; color:var(--ink); border:0; padding:10px }
-  #learnTools button:hover { background:var(--soft) }
-  #preset { max-width:none; font-weight:600; background-color:var(--panel); height:38px; border-radius:8px }
-  .toprow { margin-bottom:12px }
-  .toprow>button { height:38px }
-  .toolbar { margin-bottom:12px }
-  #mainBar { gap:8px }
+  section.view { min-width:0 }
+  #panel .editorHeader { margin-top:3px; font-size:14px }
+  #preset { max-width:none; font-weight:550 }
+  #mainBar,.tgroup { gap:6px }
   #mainBar .ibtn:has(.fmt) { width:auto; padding:0 9px; gap:5px }
   #mainBar .fmt { position:static; background:none; font-size:12px; color:inherit; padding:0 }
-  #mainBar .tgroup:last-of-type { margin-left:auto }
+  #mainBar .ibtn:has(.fmt) svg { display:none }
+  .lineIcon { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  #mainBar :is(#undo,#redo), #paperControls button { border-color:transparent; background:transparent }
+  #mainBar :is(#undo,#redo):enabled:hover, #paperControls button:enabled:hover { background:var(--panel); border-color:var(--btnline) }
   #meta { display:block; margin-bottom:10px; color:var(--muted); overflow-wrap:anywhere }
   #meta:empty { display:none }
-  #paperView,#inspector { border:1px solid var(--line); background:var(--panel); border-radius:12px; box-shadow:0 2px 5px #16294208; padding:10px; min-width:0 }
-  #paperControls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:10px }
-  #paperControls button { font-size:12px; font-weight:600; padding-inline:10px; min-height:32px }
+  #paperControls { display:flex; align-items:center; gap:2px; margin-left:auto }
+  #paperControls button { font-size:13px; padding-inline:6px; min-height:32px }
   #paperControls .zoomBtn { font-size:18px; padding:0; min-width:32px }
-  #paperScale { color:var(--muted); margin:0 auto 0 4px; font-variant-numeric:tabular-nums; font-size:12px }
+  #paperScale { color:var(--muted); font-size:12px }
   #zoomValue { text-align:center; min-width:40px; font-variant-numeric:tabular-nums; font-size:12px }
-  #ecg { max-height:66dvh; overscroll-behavior-x:contain; border-radius:6px; box-shadow:none; border:1px solid var(--line) }
+  #ecg { max-height:74dvh; overscroll-behavior-x:contain }
   #ecg svg { width:var(--paperWidth,100%); min-width:0; max-width:none }
   #ecg.actual svg { width:auto }
-  #paperView.expanded { position:fixed; inset:0; z-index:100; border:0; border-radius:0; display:flex; flex-direction:column; padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)) }
+  #paperView.expanded { position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; flex-direction:column; padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)) }
   #paperView.expanded #ecg { margin-block:auto; max-height:none; min-height:0 }
-  #paperView.expanded [data-launch] { display:none }
+  .expanded #paperControls { margin:0 auto 6px }
+  .expanded #fullScreen { background:var(--accent2); color:white; width:auto; padding:0 10px }
+  .expanded #fullScreen::after { content:'Exit'; margin-left:5px }
+  .expanded #fullScreen:hover { color:var(--ink) }
   body:has(.expanded,dialog[open]) { overflow:hidden }
-  #inspector { margin-top:14px; padding:8px 14px }
-  #inspector summary { font-size:14px; text-transform:none; letter-spacing:0; padding:7px 0 }
+  #inspector { margin-top:6px }
+  #inspector summary { font-size:13px; text-transform:none; letter-spacing:0; padding:7px 0 }
   #inspector summary span { color:var(--muted); float:right; font-weight:500; font-size:13px }
   #readoutTabs { display:flex; gap:12px; margin:0 0 12px; border-bottom:1px solid var(--line) }
   #readoutTabs button { border:0; border-radius:0; padding:8px 5px; font-weight:600; background:none; color:var(--muted) }
-  #readoutTabs [aria-pressed=true] { color:var(--accent); box-shadow:inset 0 -2px var(--accent) }
+  #readoutTabs [aria-pressed=true] { color:var(--accent); border-bottom:2px solid var(--accent) }
   #metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); margin:0 0 8px; gap:10px }
   #metrics div { padding:3px 8px; border-left:2px solid var(--line) }
   #metrics dt { font-size:12px; color:var(--muted) }
@@ -272,13 +260,25 @@
   #eventLog :is(td,th) { border-bottom:1px solid var(--line); padding:7px }
   #eventLog th { position:sticky; top:0; background:var(--panel) }
   #quickBar,#panHint { display:none }
-  #toolsGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:18px 0 }
-  #toolsGrid button { min-height:48px; overflow-wrap:anywhere }
+  #toolsMenu,#exportMenu { width:min(420px,100vw) }
+  #toolButtons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding-top:10px }
+  #toolButtons button { min-height:44px; padding:6px 8px; text-align:left; border:0; background:none; overflow-wrap:anywhere }
+  #toolButtons button:hover { background:var(--soft) }
+  #mobilePaper,#menuGenerate { display:none }
+  #exportMenu .tgroup { display:grid; gap:4px; margin-top:8px }
+  #exportMenu .ibtn { width:100%; gap:10px; justify-content:flex-start; padding:0 10px; background:none; border:0 }
+  #exportMenu .ibtn::after { content:attr(aria-label) }
+  #exportMenu .fmt { display:none }
   #shortcuts { width:min(440px,100vw) }
   #shortcuts dl { display:grid; grid-template-columns:auto 1fr; gap:12px }
   #shortcuts dt { font-weight:650 }
   #shortcuts dd { margin:0 }
-  @media(max-width:1180px) { header .tag { display:none } #metrics { grid-template-columns:repeat(3,minmax(0,1fr)) } #toolButtons { margin-left:0 } #toolButtons>button,#learnToggle { padding-inline:9px } }
+  @media(max-width:1180px) { #metrics { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+  @media(min-width:901px) and (max-width:1080px) {
+    #mainBar,.tgroup { gap:3px }
+    #mainBar .tsep { display:none }
+    #mainBar .ibtn:has(.fmt) { padding-inline:5px }
+  }
   @media(max-width:900px), (pointer:coarse) {
     :is(button,.ibtn,select,input:not([type=checkbox]),summary), #paperControls button, .seg button { min-height:44px }
     :is(.ibtn,button), #paperControls .zoomBtn { min-width:44px }
@@ -292,38 +292,31 @@
   }
   @media(max-width:900px) {
     header { position:sticky; top:0; gap:6px; height:calc(56px + env(safe-area-inset-top)); padding:env(safe-area-inset-top) 10px 0; z-index:30 }
-    header h1 { font-size:16px; gap:6px }
     header .ibtn { width:44px }
-    #toolButtons,#btnPanel,.toprow>label,#paperControls [data-launch] { display:none }
+    #btnPanel,.toprow>label,#openLibrary,#openTools { display:none }
     #panel { z-index:60; top:0; padding-top:env(safe-area-inset-top); padding-bottom:calc(64px + env(safe-area-inset-bottom)) }
     #panel .editorHeader { position:sticky; top:0; background:var(--panel); padding:8px 0; margin:0; z-index:25 }
     #scrim { inset:0; z-index:55 }
     body:has(main:not(.collapsed)) { overflow:hidden }
     section.view { padding:10px max(10px,env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left)) }
-    #quickBar { position:fixed; display:grid; grid-template-columns:repeat(5,1fr); bottom:0; left:0; right:0; border-top:1px solid var(--line); background:var(--panel); z-index:26; padding:5px env(safe-area-inset-right) calc(5px + env(safe-area-inset-bottom)) env(safe-area-inset-left); box-shadow:0 -3px 16px #11223810 }
-    #quickBar button { padding:4px 0; display:grid; place-items:center; gap:3px; font-size:11px; min-height:50px; border:0; font-weight:600; background:none }
-    #quickBar svg { width:21px; height:21px; color:var(--accent); fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+    #quickBar { position:fixed; display:grid; grid-template-columns:repeat(4,1fr); bottom:0; left:0; right:0; border-top:1px solid var(--line); background:var(--panel); z-index:26; padding:4px env(safe-area-inset-right) calc(4px + env(safe-area-inset-bottom)) env(safe-area-inset-left) }
+    #quickBar button { padding:4px 0; display:grid; place-items:center; gap:3px; font-size:12px; min-height:50px; border:0; font-weight:500; background:none }
+    #quickBar svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
     #quickBar button:active { background:var(--soft) }
-    #paperView { padding:5px }
-    #paperControls { gap:4px; margin:0 0 5px }
-    #paperControls button { padding-inline:6px }
-    #paperScale { font-size:11px }
-    #ecg { --paperWidth:max(100%,720px); max-height:58dvh }
+    #paperControls { gap:0 }
+    #ecg { --paperWidth:max(100%,720px); max-height:62dvh }
     #panHint { display:block; margin:5px 0 0; font-size:12px; text-align:center; color:var(--muted) }
     #panel { scroll-padding-top:70px }
     #presetResults li { min-height:44px }
     #panel .row.wide { grid-template-columns:1fr }
     #panel .checks label, #panel .inl { min-height:44px }
     #training, .workspaceDialog { scroll-padding-top:72px }
-    #mobilePaper { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+    #mobilePaper { display:flex; align-items:center; gap:10px; flex-wrap:wrap; border-top:1px solid var(--line); margin-top:10px; padding-top:12px }
     #mobilePaper::before { content:'Paper'; font-weight:600 }
-    #mainBar,#mainBar .tgroup { gap:5px }
-    #mainBar button:not(.ibtn) { padding:4px 7px }
-    #mainBar .ibtn:has(.fmt) { padding:0 6px; min-width:44px }
-    #mainBar .ibtn:has(.fmt) svg { display:none }
-    #mainBar .tgroup:has(#actual) { margin-left:auto }
-    .toprow,#mainBar { margin-bottom:8px }
-    #inspector { padding:4px 10px; margin-top:10px }
+    #menuGenerate { display:block }
+    #mainBar,#mainBar .tgroup { gap:0 }
+    #mainBar .tgroup:has(#btnGen) { display:none }
+    .toprow,#mainBar { margin-bottom:4px }
     #metrics div { padding:3px 5px }
     #readoutTabs { gap:5px; justify-content:space-between }
     #readoutTabs button { font-size:12px }
@@ -331,14 +324,9 @@
     #training .toolhead span { display:none }
     #training .toolhead { gap:4px }
     .workspaceDialog { padding-bottom:calc(16px + env(safe-area-inset-bottom)) }
-    #toolsMenu { margin:auto auto 0; border-radius:18px 18px 0 0 }
+    #toolsMenu,#exportMenu { margin:auto auto 0; border-radius:12px 12px 0 0 }
   }
   @media(max-width:540px) {
-    #mainBar .tgroup:has(#actual) { display:none }
-    #mainBar { justify-content:space-between }
-    #mainBar .tgroup:has(#btnGen) { display:none }
-    #paperScale { display:none }
-    #fullScreen { margin-left:auto }
     #metrics { gap:8px }
     #metrics dd { font-size:16px }
     #training .parameterGrid { grid-template-columns:1fr }
@@ -347,9 +335,9 @@
     .workspaceDialog .dialogBar { gap:6px }
   }
   @media(max-width:360px) {
-    .brandIcon { display:none }
-    #mainBar,#mainBar .tgroup { gap:3px }
-    #mainBar button:not(.ibtn) { padding-inline:4px }
+    #zoomValue { min-width:34px; font-size:11px }
+    #mainBar { flex-wrap:nowrap }
+    #mainBar #paperControls button { padding-inline:0 }
     #metrics { grid-template-columns:1fr 1fr }
     #panel .editorHeader { gap:4px }
   }
@@ -357,7 +345,8 @@
     header { position:static }
     #ecg { max-height:73dvh }
     #training .toolhead { padding:2px 0 }
-    #toolsGrid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+    #toolsMenu { width:min(620px,100vw) }
+    #toolButtons { grid-template-columns:repeat(3,minmax(0,1fr)) }
   }
   .settingWarnings, #editorError:not(:empty) { margin:8px 0; padding:10px 12px 10px 26px; background:var(--warnbg); border:1px solid var(--warnline); border-radius:8px; line-height:1.5; overflow-wrap:anywhere; max-height:26dvh; overflow:auto }
   .settingWarnings li+li { margin-top:6px }
@@ -370,12 +359,8 @@
 </head>
 <body>
 <header>
-  <h1><svg class="brandIcon" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#65dfcc"/><path d="M4 17h6l3-10 5 18 3-11 2 3h5" fill="none" stroke="#132238" stroke-width="2.2" stroke-linejoin="round"/></svg>ECG Generator</h1>
-  <span class="tag">Synthetic · Education only</span>
-  <nav id="toolButtons" aria-label="Workspace">
-    <button id="homeView" aria-current="page">Generate</button>
-    <div id="learnMenu"><button id="learnToggle" aria-expanded="false" aria-controls="learnTools">Learn ▾</button><div id="learnTools" hidden></div></div>
-  </nav>
+  <h1>ECG Generator</h1>
+  <span class="tag">Synthetic ECG for education only</span>
   <span class="spacer"></span>
   <button class="ibtn" id="openHelp" aria-label="Help and keyboard shortcuts" title="Help and shortcuts (?)">?</button>
   <button id="btnTheme" class="ibtn" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button>
@@ -389,12 +374,12 @@
     <button id="editorClose" type="button">Done</button>
   </div>
   <div class="psearch">
-    <input type="search" id="presetSearch" placeholder="Search presets… (e.g. LBBB, flutter, hyperkalaemia, MI)" autocomplete="off"
+    <input type="search" id="presetSearch" placeholder="Search presets" autocomplete="off"
       role="combobox" aria-expanded="false" aria-controls="presetResults" aria-autocomplete="list" aria-label="Search presets">
     <ul id="presetResults" role="listbox" hidden></ul>
   </div>
   <div class="note" id="presetNote"></div>
-  <input type="search" id="settingSearch" aria-label="Search all settings" placeholder="Find a setting at any level…" autocomplete="off">
+  <input type="search" id="settingSearch" aria-label="Search all settings" placeholder="Search all settings" autocomplete="off">
   <div class="note" id="settingStatus" role="status"></div>
   <ul class="settingWarnings" aria-label="Check settings" role="status" hidden></ul>
   <details id="changes" hidden><summary id="changeCount"></summary>
@@ -558,9 +543,13 @@
     <select id="preset"></select>
     <button id="openLibrary" aria-haspopup="dialog">Library</button>
     <button id="openCases" aria-haspopup="dialog">Saved</button>
+    <button id="openTools" aria-haspopup="dialog">Tools</button>
   </div>
   <div class="toolbar" id="mainBar">
-    <span class="tgroup"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></span>
+    <span class="tgroup">
+      <button class="ibtn" id="undo" title="Undo" aria-label="Undo" disabled><svg class="lineIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 6 6v4"/></svg></button>
+      <button class="ibtn" id="redo" title="Redo" aria-label="Redo" disabled><svg class="lineIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a6 6 0 0 0-6 6v4"/></svg></button>
+    </span>
     <span class="tgroup">
     <button class="primary ibtn" id="btnGen" title="Generate (new tracing with the current settings)" aria-label="Generate"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg></button>
     </span>
@@ -584,15 +573,13 @@
   <span id="meta" role="status"></span>
   <ul class="settingWarnings" aria-label="Check settings" role="status" hidden></ul>
   <div id="paperView">
-    <div id="paperControls">
-      <span id="paperScale"></span>
-      <button data-launch="Measure">Calipers &amp; annotate</button><button data-launch="Show me why">Explain</button>
+    <div id="paperControls" role="group" aria-label="Paper view">
       <button id="zoomOut" class="zoomBtn" aria-label="Zoom out">−</button><output id="zoomValue" aria-label="Paper zoom"></output>
       <button id="zoomIn" class="zoomBtn" aria-label="Zoom in">+</button><button id="fitPaper">Fit</button>
-      <button id="fullScreen" aria-pressed="false">Full screen</button>
+      <button id="fullScreen" class="ibtn" aria-pressed="false" aria-label="Full screen" title="Full screen"><svg class="lineIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
     </div>
     <div id="ecg" tabindex="0" role="region" aria-label="Synthetic ECG paper"></div>
-    <p id="panHint" hidden>Swipe to see more leads · Pinch to zoom</p>
+    <p id="panHint" hidden>Swipe to pan · Pinch to zoom</p>
   </div>
   <details id="inspector" open>
     <summary>ECG details <span id="shortRate"></span></summary>
@@ -602,22 +589,24 @@
       <button aria-controls="eventLog" aria-pressed="false">Events</button>
     </div>
     <dl id="metrics"></dl>
+    <p id="paperScale"></p>
     <div id="findingsView" hidden><div id="about" hidden></div><div id="modelFindings"></div></div>
     <div id="eventLog" hidden tabindex="0"></div>
   </details>
-  <div class="disclaimer">Synthetic ECG · For education and illustration only</div>
 </section>
 </main>
 <nav id="quickBar" aria-label="Mobile workspace">
   <button id="mobilePanel" aria-controls="panel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>Settings</button>
   <button id="mobileLibrary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z"/></svg>Library</button>
-  <button data-launch="Measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M6 2v19M18 2v19M10 5v4m4-4v4M4 21h4m8 0h4"/></svg>Measure</button>
-  <button data-launch="Show me why"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Explain</button>
-  <button id="mobileTools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
+  <button id="mobileTools" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Tools</button>
+  <button id="mobileExport" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Export</button>
 </nav>
+<dialog class="workspaceDialog" id="exportMenu" aria-labelledby="exportTitle">
+  <div class="dialogBar"><h2 id="exportTitle">Export</h2><button id="closeExport">Close</button></div>
+</dialog>
 <dialog class="workspaceDialog" id="toolsMenu" aria-labelledby="toolsTitle">
-  <div class="dialogBar"><h2 id="toolsTitle">Tools &amp; display</h2><button id="closeMenu">Close</button></div>
-  <div id="toolsGrid"></div>
+  <div class="dialogBar"><h2 id="toolsTitle">Tools</h2><button id="closeMenu">Close</button></div>
+  <nav id="toolButtons" aria-label="ECG tools"><button id="menuGenerate">Generate</button></nav>
   <div id="mobilePaper"></div>
 </dialog>
 <dialog class="workspaceDialog" id="shortcuts" aria-labelledby="keysTitle">
@@ -640,7 +629,7 @@
 </dialog>
 <dialog id="library" class="workspaceDialog" aria-labelledby="libraryTitle">
   <div class="dialogBar"><h2 id="libraryTitle">Preset library</h2><button id="closeLibrary">Close</button></div>
-  <p>Lead II · four-second previews at seed 7. Choose a case to load it with your current seed.</p>
+  <p class="note">Lead II · 4 s · preview seed 7</p>
   <div class="toolrow"><input type="search" id="librarySearch" aria-label="Search library" placeholder="Search names, keywords or abbreviations">
     <select id="libraryScope" aria-label="Collection"><option>All presets</option><option>Favourites</option><option>Recent</option></select>
     <select id="libraryCategory" aria-label="Category"><option value="">All categories</option></select>
@@ -7476,7 +7465,7 @@ function editorLevel(group, key) {
 
 const editorHelp = {
   'Display':'Speed sets the horizontal scale (mm/s). Gain sets the vertical scale (mm/mV). Keep the seed fixed to compare edits on the same simulated case.',
-  'Atria & sinus node':'Atrial rate controls sinus and ectopic firing. For atrial fibrillation use AF ventricular rate under AV conduction. For flutter use Flutter rate.',
+  'Atria & sinus node':'Atrial rate sets the firing rate in bpm. For AF, set the ventricular rate under AV conduction.',
   'AV conduction':'PR is the time from the start of P to the start of QRS. Block can delay conduction or prevent an impulse reaching the ventricles. Escape settings control the backup pacemaker.',
   'Ventricular rhythm':'Override starts an independent ventricular or junctional rhythm. Its rate and focus control the timing and origin of those beats.',
   'Ectopic beats':'PVCs originate in the ventricles. PACs and PJCs arise earlier in the conduction system. Coupling up to 2 is a fraction of the cycle; larger values are milliseconds.',
@@ -7529,15 +7518,24 @@ function setupSettings(panel) {
         el.setAttribute('aria-describedby',help.id);
         terms.push(id,title,el.title,el.tagName==='SELECT' ? [...el.options].map(o=>o.text).join(' ') : '');
       });
-      if (row.id==='infarcts' || row.id==='btnAddMI') terms.push('territory territory size stage STEMI infarct');
+      if (row.id==='infarcts' || row.id==='btnAddMI') terms.push('territory size stage STEMI infarct');
       if (row.classList.contains('note')) terms.push(row.textContent);
-      return {row,level:editorLevel(name,key),text:terms.join(' ')};
+      return {row,key,level:editorLevel(name,key),text:terms.join(' ')};
     });
     return { section, rows, help, open:section.open };
   });
   try { mode.value = localStorage.getItem('ecg.editorMode') || 'Basic'; } catch {}
   if (!editorModes.includes(mode.value)) mode.value='Basic';
   let searching = false;
+  const mechanism = panel.querySelector('[data-path="rhythm.atrial.mechanism"]');
+  const ventricular = panel.querySelector('[data-path="rhythm.ventricular.mechanism"]');
+  function inactive(key) {
+    if (key==='rhythm.atrial.flutterRate') return mechanism.value!=='flutter';
+    if (key==='rhythm.av.afRate') return mechanism.value!=='fibrillation';
+    if (key==='rhythm.atrial.rate') return ['none','flutter','fibrillation'].includes(mechanism.value);
+    if (key==='rhythm.ventricular.rate') return ['none','asystole','vf'].includes(ventricular.value);
+    return false;
+  }
   function filter() {
     const q = search.value.trim();
     let count = 0;
@@ -7545,8 +7543,8 @@ function setupSettings(panel) {
       const {section,rows} = group;
       if (!searching) group.open = section.open;
       let found = false;
-      for (const {row,text,level} of rows) {
-        row.hidden = q ? !matchesSetting(text,q) : level > mode.selectedIndex;
+      for (const {row,key,text,level} of rows) {
+        row.hidden = q ? !matchesSetting(text,q) : level > mode.selectedIndex || (mode.value==='Basic' && inactive(key));
         if (!row.hidden) found = true;
       }
       section.hidden = !found;
@@ -7570,7 +7568,10 @@ function setupSettings(panel) {
       panel.querySelector('details[open]:not(#changes,[hidden]) > :not([hidden]):is(textarea,button), details[open]:not(#changes,[hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
     }
   };
+  mechanism.addEventListener('change',filter);
+  ventricular.addEventListener('change',filter);
   filter();
+  return filter;
 }
 
 // ---- src/ui-library.js
@@ -7895,39 +7896,29 @@ function setupHistory(state,restore) {
 function setupWorkspace(state, setPanel, phone) {
   const get = id=>document.getElementById(id);
   const paper = get('paperView'), ecg = get('ecg'), full = get('fullScreen');
-  const learn = get('learnTools'), toggle = get('learnToggle');
-  const tools = [...document.querySelectorAll('#toolButtons button[data-tool]')];
-  function menu(open) {
-    toggle.setAttribute('aria-expanded',String(open));
-    learn.hidden = !open;
-  }
-  toggle.onclick = ()=>menu(learn.hidden);
-  document.addEventListener('click',e=>{ if (!get('learnMenu').contains(e.target) || e.target.dataset.tool) menu(false); });
-  get('learnMenu').onfocusout = e=>{ if (e.relatedTarget && !get('learnMenu').contains(e.relatedTarget)) menu(false); };
-  get('toolButtons').append(get('openLibrary'));
-  get('homeView').onclick = ()=>{ document.querySelector('.view').scrollTop=0; get('preset').focus(); };
   get('mobilePanel').onclick = ()=>setPanel(false,false);
   get('mobileLibrary').onclick = ()=>get('openLibrary').click();
-  get('mobileTools').onclick = ()=>get('toolsMenu').showModal();
+  get('openTools').onclick = get('mobileTools').onclick = ()=>get('toolsMenu').showModal();
   get('closeMenu').onclick = ()=>get('toolsMenu').close();
-  for (const tool of [...tools,get('btnGen')]) {
-    const b = document.createElement('button');
-    b.textContent = tool.dataset.tool || 'Generate';
-    if (tool.dataset.tool) b.dataset.launch = tool.dataset.tool;
-    else b.onclick = ()=>{ get('toolsMenu').close(); tool.click(); };
-    get('toolsGrid').append(b);
-  }
-  for (const button of document.querySelectorAll('[data-launch]')) button.onclick = ()=>{
-    get('toolsMenu').close();
-    tools.find(t=>t.dataset.tool===button.dataset.launch).click();
-  };
+  get('menuGenerate').onclick = ()=>{ get('toolsMenu').close(); get('btnGen').click(); };
+  get('mobileExport').onclick = ()=>get('exportMenu').showModal();
+  get('closeExport').onclick = ()=>get('exportMenu').close();
+  const bar = get('mainBar'), controls = get('paperControls');
+  bar.append(controls);
   const styleGroup = get('actual').parentElement;
-  const compact = matchMedia('(max-width:540px)');
-  function placeStyle() {
-    (compact.matches ? get('mobilePaper') : get('mainBar')).append(styleGroup);
+  const exports = get('btnSvg').parentElement, divider = exports.nextElementSibling;
+  function placeControls() {
+    if (phone()) {
+      get('mobilePaper').append(styleGroup);
+      get('exportMenu').append(exports);
+    } else {
+      get('exportMenu').close();
+      divider.before(exports);
+      divider.after(styleGroup);
+    }
   }
-  placeStyle();
-  compact.addEventListener('change',placeStyle);
+  placeControls();
+  matchMedia('(max-width:900px)').addEventListener('change',placeControls);
   get('openHelp').onclick = ()=>get('shortcuts').showModal();
   get('closeHelp').onclick = ()=>get('shortcuts').close();
   try { get('disableKeys').checked = localStorage.getItem('ecg.disableKeys')==='1'; } catch {}
@@ -7977,10 +7968,13 @@ function setupWorkspace(state, setPanel, phone) {
     scaleTo(pinch.unit*distance(e.touches),pinch.x,pinch.y);
   },{passive:false});
   function expanded(on) {
+    if (on) paper.prepend(controls);
+    else bar.append(controls);
     paper.classList.toggle('expanded',on);
     for (const el of document.querySelectorAll('header,aside,#quickBar,.view > :not(#paperView)')) el.inert=on;
     full.setAttribute('aria-pressed',String(on));
-    full.textContent = on ? 'Exit full screen' : 'Full screen';
+    full.title = on ? 'Exit full screen' : 'Full screen';
+    full.setAttribute('aria-label',full.title);
     if (!on) setPanel(phone() || state.desktopCollapsed,false);
     full.focus({preventScroll:true});
   }
@@ -8003,7 +7997,6 @@ function setupWorkspace(state, setPanel, phone) {
     const drawer = phone() && !document.querySelector('main').classList.contains('collapsed');
     if (key==='escape') {
       if (focused) full.click();
-      else if (!learn.hidden) { menu(false); toggle.focus(); }
       else if (drawer) setPanel(true,false);
       return;
     }
@@ -8023,7 +8016,7 @@ function setupWorkspace(state, setPanel, phone) {
     }
     if (drawer) return;
     const action = {f:full,'+':get('zoomIn'),'=':get('zoomIn'),'-':get('zoomOut'),'0':get('fitPaper'),
-      ...(!focused && {m:tools.find(t=>t.dataset.tool==='Measure'),l:get('openLibrary'),'?':get('openHelp')})}[key];
+      ...(!focused && {m:document.querySelector('[data-tool="Measure"]'),l:get('openLibrary'),'?':get('openHelp')})}[key];
     if (action) { e.preventDefault(); action.click(); }
   });
 
@@ -8405,6 +8398,7 @@ function specToUi() {
   $('#segWarn').style.display = state.spec.segments ? 'block' : 'none';
   renderInfarcts();
   $('#json').value = JSON.stringify(state.spec, null, 2);
+  state.refreshSettings();
 }
 
 const ui = (name) => $(`[data-ui="${name}"]`);
@@ -8525,7 +8519,7 @@ function showAbout(ecg) {
 }
 
 function setExports(enabled) {
-  for (const button of $$('[data-tool],[data-launch]')) button.disabled = !enabled;
+  for (const button of $$('[data-tool],#mobileExport')) button.disabled = !enabled;
   for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
   const link = $('#btnOpen');
   link.setAttribute('aria-disabled', String(!enabled));
@@ -8752,8 +8746,8 @@ function setupTraining() {
     const button = document.createElement('button');
     button.dataset.tool = name;
     button.textContent = name;
-    button.onclick = () => open(name);
-    $(['Quiz','Monitor','Compare'].includes(name)?'#toolButtons':'#learnTools').append(button);
+    button.onclick = () => { $('#toolsMenu').close(); open(name); };
+    $('#toolButtons').append(button);
   }
   $('#closeTool').onclick = close;
   dialog.oncancel = e => { e.preventDefault(); close(); };
@@ -8771,7 +8765,7 @@ function init() {
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
-  setupSettings($('#panel'));
+  state.refreshSettings = setupSettings($('#panel'));
   state.updateWorkspace = setupWorkspace(state,setPanelCollapsed,isPhone);
   $('#panel').addEventListener('input', (event) => {
     if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {

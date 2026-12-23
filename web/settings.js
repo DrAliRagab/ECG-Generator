@@ -37,15 +37,24 @@ export function setupSettings(panel) {
         el.setAttribute('aria-describedby',help.id);
         terms.push(id,title,el.title,el.tagName==='SELECT' ? [...el.options].map(o=>o.text).join(' ') : '');
       });
-      if (row.id==='infarcts' || row.id==='btnAddMI') terms.push('territory territory size stage STEMI infarct');
+      if (row.id==='infarcts' || row.id==='btnAddMI') terms.push('territory size stage STEMI infarct');
       if (row.classList.contains('note')) terms.push(row.textContent);
-      return {row,level:editorLevel(name,key),text:terms.join(' ')};
+      return {row,key,level:editorLevel(name,key),text:terms.join(' ')};
     });
     return { section, rows, help, open:section.open };
   });
   try { mode.value = localStorage.getItem('ecg.editorMode') || 'Basic'; } catch {}
   if (!editorModes.includes(mode.value)) mode.value='Basic';
   let searching = false;
+  const mechanism = panel.querySelector('[data-path="rhythm.atrial.mechanism"]');
+  const ventricular = panel.querySelector('[data-path="rhythm.ventricular.mechanism"]');
+  function inactive(key) {
+    if (key==='rhythm.atrial.flutterRate') return mechanism.value!=='flutter';
+    if (key==='rhythm.av.afRate') return mechanism.value!=='fibrillation';
+    if (key==='rhythm.atrial.rate') return ['none','flutter','fibrillation'].includes(mechanism.value);
+    if (key==='rhythm.ventricular.rate') return ['none','asystole','vf'].includes(ventricular.value);
+    return false;
+  }
   function filter() {
     const q = search.value.trim();
     let count = 0;
@@ -53,8 +62,8 @@ export function setupSettings(panel) {
       const {section,rows} = group;
       if (!searching) group.open = section.open;
       let found = false;
-      for (const {row,text,level} of rows) {
-        row.hidden = q ? !matchesSetting(text,q) : level > mode.selectedIndex;
+      for (const {row,key,text,level} of rows) {
+        row.hidden = q ? !matchesSetting(text,q) : level > mode.selectedIndex || (mode.value==='Basic' && inactive(key));
         if (!row.hidden) found = true;
       }
       section.hidden = !found;
@@ -78,5 +87,8 @@ export function setupSettings(panel) {
       panel.querySelector('details[open]:not(#changes,[hidden]) > :not([hidden]):is(textarea,button), details[open]:not(#changes,[hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
     }
   };
+  mechanism.addEventListener('change',filter);
+  ventricular.addEventListener('change',filter);
   filter();
+  return filter;
 }
