@@ -8,7 +8,7 @@ import { simulate } from './rhythm.js';
 import { checkSpec } from './validate.js';
 import { renderPlaced, project } from './synth.js';
 import { addContinuous, addSpikes, addArtifacts } from './continuous.js';
-import { profileInput, orientComponents } from './phys-profile.js';
+import { profileInput, orientComponents, dynamicHeart } from './phys-profile.js';
 
 export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
@@ -74,7 +74,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
   const beats = [];
   for (const v of sim.ventricular) {
     if (v.t < -margin || v.t > duration + 0.5) continue;
-    const heart = segHeart(v.seg);
+    const heart = spec.physiology ? dynamicHeart(segHeart(v.seg), v, spec.physiology, duration) : segHeart(v.seg);
     const phase = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
     const resp = phase * (spec.physiology?.breathing ?? 1);
     const variation = { frontal: 4 * resp, amp: 1 + 0.04 * resp + 0.012 * rng.normal() };

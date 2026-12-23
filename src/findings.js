@@ -272,6 +272,20 @@ export function describeTracing(ecg) {
     }
     if (profile?.habitus) h.other.push(`Simulated ${profile.habitus} body habitus`);
     if (profile?.orientation) h.other.push(`Frontal rotation ${profile.orientation}°`);
+    if (profile?.qtAdaptation != null) h.other.push(`QT adaptation weight ${profile.qtAdaptation}`);
+    if (profile?.ischaemia) h.isch.push(`Simulated lateral ischaemia: ${profile.ischaemia} over the recording`);
+    if (profile?.preExciteEvery && sg.heart.conduction.wpw && !['fibrillation','flutter'].includes(sg.rhythm.atrial.mechanism)) {
+      h.cond = h.cond.filter(s => !s.startsWith('Wolff'));
+      h.cond.push(`Intermittent pre-excitation: ${ven.filter(v => v.preexcitation > 0).length} pre-excited activations`);
+    }
+    if (profile?.blockRate && !sg.heart.conduction.rbbb && !sg.heart.conduction.lbbb) {
+      const n = ven.filter(v => v.kind === 'conducted' && 60/v.rr >= profile.blockRate).length;
+      h.cond.push(`Rate-dependent ${profile.blockSide || 'RBBB'} at ≥${profile.blockRate} bpm: ${n} affected beats`);
+    }
+    if (profile?.fusionShare && ven.some(v => v.kind === 'fusion')) h.cond.push(`Ventricular contribution to fusion: ${Math.round(profile.fusionShare * 100)}%`);
+    if (profile?.trackingLimit && sg.rhythm.pacing.mode === 'DDD') h.cond.push(`DDD tracking ceiling ${profile.trackingLimit} bpm`);
+    if (profile?.pacingSite && ven.some(v => v.kind === 'paced')) h.cond.push(`Ventricular pacing from ${profile.pacingSite}`);
+    if (ven.some(v => v.unsensed)) h.cond.push('Ventricular undersensing');
     // Axis: from the measured frontal QRS axis, when it is abnormal and the rhythm has organised QRS complexes
     const ax = m.qrsAxis;
     if (!age && single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {

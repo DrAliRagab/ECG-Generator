@@ -1,10 +1,79 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateECG, getPreset, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF } from '../src/index.js';
+import { generateECG, getPreset, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF, describeTracing } from '../src/index.js';
 import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/phys-vector.js';
 import { ageProfiles, orientComponents } from '../src/phys-profile.js';
 
 const recording = (id, extras = {}) => generateECG({ ...getPreset(id).spec, seed: 7, ...extras }, { includeVector:true });
+const visible = e => e.beats.filter(b => b.t >= 0 && b.t < e.duration);
+const summary = e => JSON.stringify(describeTracing(e));
+
+test('QT adaptation follows rate transitions; intermittent conduction changes timing and morphology', () => {
+  const segments = [60,120].map(rate => ({duration:5,rhythm:{atrial:{rate}}}));
+  const response = qtAdaptation => visible(generateECG({seed:7,segments,physiology:{qtAdaptation}})).at(-1);
+  const fixed = response(0), slow = response(.05), fast = response(1);
+  assert.ok(fixed.qt > slow.qt && slow.qt > fast.qt);
+  assert.equal(fast.rrQT,fast.rr);
+  const e = recording('normal',{physiology:{preExciteEvery:2,qtAdaptation:0.2}});
+  const beats = visible(e);
+  assert.match(summary(e),/Intermittent pre-excitation/);
+  assert.match(summary(e),/QT adaptation weight 0.2/);
+  for (const [i,b] of beats.entries()) {
+    if (i) assert.notEqual(b.preexcitation,beats[i-1].preexcitation);
+    assert.equal(b.pr,b.preexcitation ? 110 : 160);
+    assert.equal(b.qrsDuration,b.preexcitation ? 135 : 90);
+    assert.ok(e.sim.atrial.some(a => Math.abs((b.t-a.t)*1000-b.pr)<1.1));
+  }
+});
+
+test('rate block is beat-specific, respects fixed blocks and leaves segment defaults alone', () => {
+  for (const blockSide of ['LBBB','RBBB']) {
+    const e = recording('normal',{physiology:{blockRate:72,blockSide}});
+    assert.equal(e.sim.segments[0].heart.conduction[blockSide.toLowerCase()],false);
+    assert.match(summary(e),new RegExp('Rate-dependent '+blockSide));
+    assert.equal(new Set(visible(e).map(b=>b.qrsDuration)).size,2);
+    for (const b of visible(e)) assert.equal(b.qrsDuration >= 120,60/b.rr >= 72);
+  }
+  for (const id of ['rbbb','lbbb']) {
+    const e = recording(id,{physiology:{blockRate:40}});
+    assert.deepEqual(e.leads,recording(id).leads);
+  }
+  assert.throws(()=>checkSpec({physiology:{blockSide:'LBBB'}}),/blockRate/);
+});
+
+test('dynamic lateral ST displacement evolves in opposite directions at the same heart rate', () => {
+  for (const ischaemia of ['increasing','resolving']) {
+    const e = recording('normal',{noise:false,physiology:{ischaemia}});
+    const samples = visible(e).filter(b=>b.t<9.8).map(b=>e.leads.V5[Math.round(b.t*e.fs)+140]);
+    assert.ok((samples[0]-samples.at(-1))*(ischaemia==='increasing'?1:-1) > .14);
+    assert.match(summary(e),new RegExp(ischaemia));
+    assert.equal(e.sim.segments[0].heart.infarcts.length,0);
+  }
+});
+
+test('fusion weighting changes morphology without moving activations', () => {
+  const cases = [.15,.85].map(fusionShare=>recording('fusion-beats',{physiology:{fusionShare}}));
+  const [a,b] = cases.map(e=>visible(e).filter(v=>v.kind==='fusion'));
+  assert.deepEqual(a.map(v=>v.t),b.map(v=>v.t));
+  assert.ok(a.length>0 && a.every((v,i)=>v.qrsDuration<b[i].qrsDuration));
+  assert.match(summary(cases[1]),/85%/);
+  assert.notDeepEqual(cases[0].leads.V1,cases[1].leads.V1);
+});
+
+test('DDD tracking ceiling, pacing site, undersensing and fallback intrinsic conduction', () => {
+  const paced = physiology => generateECG({seed:7,physiology,rhythm:{atrial:{rate:140},av:{block:'complete'},pacing:{mode:'DDD',rate:60}}});
+  const limited = paced({trackingLimit:100,pacingSite:'LV-apex'});
+  assert.match(summary(limited),/DDD tracking ceiling/);
+  assert.match(summary(limited),/LV-apex/);
+  assert.ok(visible(limited).length < visible(paced({})).length);
+  assert.ok(visible(limited).every(b=>b.focus==='LV-apex' && b.rr>=.6));
+  assert.notDeepEqual(limited.leads.I,paced({trackingLimit:100,pacingSite:'RVOT'}).leads.I);
+  const vvi = senseFailure=>generateECG({seed:7,rhythm:{pacing:{mode:'VVI',rate:50,senseFailure}}});
+  assert.ok(vvi(1).sim.spikes.length>vvi(0).sim.spikes.length);
+  assert.match(summary(vvi(1)),/undersensing/);
+  const failed = generateECG({seed:7,rhythm:{pacing:{mode:'DDD',avDelay:80,rate:50,captureFailure:1}}});
+  assert.ok(failed.sim.spikes.length>0 && visible(failed).length>10 && visible(failed).every(b=>b.kind==='conducted'));
+});
 test('vector rotation, timing and actual dipole projection across the existing 12 leads', () => {
   assert.equal(LEADS.length,12);
   assert.equal(hexAxes.aVL,-30);

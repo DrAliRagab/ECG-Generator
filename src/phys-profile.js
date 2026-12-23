@@ -15,6 +15,14 @@ export const physiologyFields = {
   orientation: ['Frontal rotation (°)', -90,90],
   breathing: ['Respiratory depth (×)', 0,3],
   breaths: ['Breaths/min', 4,80,1],
+  qtAdaptation: ['QT adaptation (0–1)',0,1],
+  ischaemia: ['Lateral ischaemia',['increasing','resolving']],
+  blockRate: ['Bundle block at ≥ bpm',40,240],
+  blockSide: ['Rate block side',['RBBB','LBBB']],
+  preExciteEvery: ['Accessory pathway every N impulses',2,12,1],
+  fusionShare: ['Ventricular share of fusion',0.05,0.95],
+  trackingLimit: ['DDD tracking ceiling (bpm)',60,220],
+  pacingSite: ['Ventricular pacing site',['RV-apex','RVOT','LV-apex']],
 };
 
 export function checkedSettings(group, settings, fields) {
@@ -48,7 +56,27 @@ export function profileInput(spec) {
   }
   if (settings.breaths != null) atrial.respRate = settings.breaths;
   if (settings.breathing != null) atrial.rsa = 0.03 * settings.breathing;
+  if (settings.preExciteEvery) {
+    defaults.heart = { ...defaults.heart, conduction:{ wpw:true } };
+  }
   return deepMerge(defaults,spec);
+}
+
+// Resolve beat-specific morphology without changing the segment's base heart.
+export function dynamicHeart(heart, beat, settings, duration) {
+  let result = heart;
+  if (settings.blockRate && beat.kind === 'conducted' && 60 / beat.rr >= settings.blockRate &&
+      !heart.conduction.rbbb && !heart.conduction.lbbb) {
+    const side = settings.blockSide === 'LBBB' ? 'lbbb' : 'rbbb';
+    result = { ...heart, conduction:{ ...heart.conduction, [side]:true } };
+  }
+  if (settings.ischaemia) {
+    const progress = Math.min(1,Math.max(0,beat.t / duration));
+    const size = settings.ischaemia === 'increasing' ? progress : 1-progress;
+    const infarcts = [...heart.infarcts, { territory:'lateral', stage:'ischemia', size, dynamic:true }];
+    result = { ...result, infarcts };
+  }
+  return result;
 }
 
 // Apply an illustrative torso gain and orientation to each placed dipole.

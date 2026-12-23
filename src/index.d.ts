@@ -12,6 +12,11 @@ export interface ECGSpec {
     age?: 'neonatal' | 'infant' | 'child' | 'adolescent';
     habitus?: 'slender' | 'broad';
     orientation?: number; breathing?: number; breaths?: number;
+    qtAdaptation?: number;
+    ischaemia?: 'increasing' | 'resolving';
+    blockRate?: number; blockSide?: 'RBBB' | 'LBBB';
+    preExciteEvery?: number; fusionShare?: number;
+    trackingLimit?: number; pacingSite?: 'RV-apex' | 'RVOT' | 'LV-apex';
   };
   duration?: number;
   seed?: number;

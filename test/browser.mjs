@@ -286,6 +286,10 @@ function checkApp(presets) {
   el('#closeTool').click();
   check(title() === 'Normal sinus rhythm', 'comparison keeps original ECG');
   tool('Physiology');
+  change('#param-preExciteEvery',2);
+  el('#previewSettings').click();
+  check(el('#settingsInfo').textContent.includes('delta') && el('#settingsInfo').textContent.includes('135'), 'intermittent pre-excitation table');
+  el('#resetSettings').click();
   change('#param-age','neonatal');
   check(el('#applySettings').disabled,'stale physiology preview blocked');
   el('#freshCase').click();

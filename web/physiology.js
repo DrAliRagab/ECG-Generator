@@ -47,6 +47,17 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
         get('settingsInfo').innerHTML = `<p>${toolText(note.text)}</p><table>${[table.head,...table.rows].map(row =>
           `<tr>${row.map(v=>`<td>${toolText(v)}</td>`).join('')}</tr>`).join('')}</table>`;
       }
+      if (group === 'physiology') {
+        const beats = result.beats.filter(b => b.t >= 0 && b.t < result.duration).slice(0,30);
+        get('settingsInfo').insertAdjacentHTML('beforeend', `<h3>First ${beats.length} ventricular events · model timing</h3>
+          <table><tr><th>Time (s)</th><th>Activation</th><th>RR (ms)</th><th>PR (ms)</th><th>QRS (ms)</th><th>QT (ms)</th></tr>
+          ${beats.map(b => {
+            const flags = [b.kind, b.preexcitation > 0 && 'delta', b.heart.conduction.rbbb && 'RBBB', b.heart.conduction.lbbb && 'LBBB',
+              b.fusion && `${Math.round(b.fusion*100)}% ventricular`, b.kind==='paced' && b.focus].filter(Boolean);
+            const merged = b.fast || b.torsadesPhase != null || b.heart.conditions.hyperkalemia >= 4;
+            return `<tr><td>${b.t.toFixed(3)}</td><td>${toolText(flags.join(' · '))}</td><td>${Math.round(1000*b.rr)}</td><td>${b.pr ? Math.round(b.pr) : '—'}</td><td>${Math.round(b.qrsDuration)}</td><td>${merged ? '—' : Math.round(b.qt)}</td></tr>`;
+          }).join('')}</table>`);
+      }
       get('applySettings').disabled = false;
     } catch (error) { get('settingsStatus').textContent = error.message; }
   }
@@ -62,5 +73,5 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
 
 export function physiologyTool(ctx) {
   settingsTool(ctx,'physiology',physiologyFields,
-    'Blank fields keep the usual defaults. Explicit heart and rhythm settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Orientation and breathing effects are illustrative. Preview shows up to 10 seconds.');
+    'Explicit case settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Try rate block with sinus arrhythmia, fusion share with Fusion beats, or tracking limits with DDD pacing. Pacing and fusion controls require matching events. Ischaemia changes over the full recording. Preview shows up to 10 seconds.');
 }

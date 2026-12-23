@@ -193,6 +193,7 @@ export function checkSpec(spec = {}) {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('ECG spec must be an object');
   const out = specCheckKeys('spec', spec, SPEC_TOP_KEYS);
   if (out.physiology !== undefined) out.physiology = checkedSettings('physiology',out.physiology,physiologyFields);
+  if (out.physiology?.blockSide && !out.physiology.blockRate) throw new Error('Set physiology.blockRate to enable rate-dependent block');
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');

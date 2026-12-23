@@ -1310,8 +1310,9 @@ function buildSupraventricular(heart, opts) {
         const target = k * Math.max(0, dot(PROJ[L], dir));
         stLocal[L] = (stLocal[L] || 0) + target - dot(PROJ[L], vf);
       }
-      tVec = add(scale(tVec, ISCH.t), scale(dir, ISCH.tDir * size));
-      tSl *= 0.8;
+      // Fade T-wave changes with the dynamic ST ramp, including its clean endpoint.
+      tVec = add(scale(tVec, mi.dynamic ? 1 + size * (ISCH.t - 1) : ISCH.t), scale(dir, ISCH.tDir * size));
+      tSl *= mi.dynamic ? 1 - 0.2 * size : 0.8;
     }
   }
 
@@ -1483,6 +1484,14 @@ const physiologyFields = {
   orientation: ['Frontal rotation (°)', -90,90],
   breathing: ['Respiratory depth (×)', 0,3],
   breaths: ['Breaths/min', 4,80,1],
+  qtAdaptation: ['QT adaptation (0–1)',0,1],
+  ischaemia: ['Lateral ischaemia',['increasing','resolving']],
+  blockRate: ['Bundle block at ≥ bpm',40,240],
+  blockSide: ['Rate block side',['RBBB','LBBB']],
+  preExciteEvery: ['Accessory pathway every N impulses',2,12,1],
+  fusionShare: ['Ventricular share of fusion',0.05,0.95],
+  trackingLimit: ['DDD tracking ceiling (bpm)',60,220],
+  pacingSite: ['Ventricular pacing site',['RV-apex','RVOT','LV-apex']],
 };
 
 function checkedSettings(group, settings, fields) {
@@ -1516,7 +1525,27 @@ function profileInput(spec) {
   }
   if (settings.breaths != null) atrial.respRate = settings.breaths;
   if (settings.breathing != null) atrial.rsa = 0.03 * settings.breathing;
+  if (settings.preExciteEvery) {
+    defaults.heart = { ...defaults.heart, conduction:{ wpw:true } };
+  }
   return deepMerge(defaults,spec);
+}
+
+// Resolve beat-specific morphology without changing the segment's base heart.
+function dynamicHeart(heart, beat, settings, duration) {
+  let result = heart;
+  if (settings.blockRate && beat.kind === 'conducted' && 60 / beat.rr >= settings.blockRate &&
+      !heart.conduction.rbbb && !heart.conduction.lbbb) {
+    const side = settings.blockSide === 'LBBB' ? 'lbbb' : 'rbbb';
+    result = { ...heart, conduction:{ ...heart.conduction, [side]:true } };
+  }
+  if (settings.ischaemia) {
+    const progress = Math.min(1,Math.max(0,beat.t / duration));
+    const size = settings.ischaemia === 'increasing' ? progress : 1-progress;
+    const infarcts = [...heart.infarcts, { territory:'lateral', stage:'ischemia', size, dynamic:true }];
+    result = { ...result, infarcts };
+  }
+  return result;
 }
 
 // Apply an illustrative torso gain and orientation to each placed dipole.
@@ -1623,6 +1652,10 @@ function resolveRhythm(r) {
  */
 function simulate(spec, rng, requireMultiple = new Set()) {
   const duration = spec.duration ?? 10;
+  const dynamics = spec.physiology || {};
+  const adaptation = dynamics.qtAdaptation ?? 0.15;
+  const pacedFocus = dynamics.pacingSite ?? 'RV-apex';
+  let accessoryCount = 0;
   const warm = 3.0;
   const tStart = -warm, tEnd = duration + 1.0;
 
@@ -1716,7 +1749,12 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     st.atrialRefUntil = t + 0.2;
     st.lastA = t;
     atrial.push(ev);
-    if (r.pacing.mode === 'DDD' && kind !== 'retrograde') st.dddVdue = t + r.pacing.avDelay / 1000;
+    if (r.pacing.mode === 'DDD' && kind !== 'retrograde') {
+      const due = t + r.pacing.avDelay / 1000;
+      // Illustrative upper-rate behaviour: drop a tracking request that
+      // would pace the ventricles sooner than the programmed interval.
+      if (!dynamics.trackingLimit || due - st.lastV >= 60 / dynamics.trackingLimit) st.dddVdue = due;
+    }
     // Any non-sinus atrial depolarisation that reaches the SA node resets it
     if (kind === 'paced' || kind === 'retrograde' || kind === 'pac') st.sinusNext = t + sinusRR(t, r);
     if (kind !== 'retrograde') avArrive(t, ev, seg);
@@ -1740,7 +1778,9 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     if (t < st.avRefUntil && (!patterned || aEv.kind === 'pac')) return;
 
     let pr = av.pr;
-    if (seg.heart.conduction.wpw) pr = Math.min(pr, 110);
+    const intermittent = dynamics.preExciteEvery && seg.heart.conduction.wpw && !isFib && !isFlutter;
+    const active = !intermittent || accessoryCount++ % dynamics.preExciteEvery === 0;
+    if (seg.heart.conduction.wpw && active) pr = Math.min(pr, 110);
     if (aEv.prOffset) pr += aEv.prOffset;
 
     switch (av.block) {
@@ -1805,7 +1845,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     const rrPrev = t + pr / 1000 - st.lastV;
     // Pre-excited AF: short cycles are carried by the pathway alone (widest QRS); after a longer cycle the
     // AV node also takes part (fusion, narrower QRS), and now and then a beat is AV-nodal only (narrow).
-    let preexcitation;
+    let preexcitation = intermittent ? (active ? 0.5 : 0) : undefined;
     if (viaAP) {
       const ms = rrPrev * 1000;
       preexcitation = ms < 300 ? 0.85 + 0.15 * rng() : clamp(1.25 - ms / 800 + 0.25 * rng.normal(), 0.2, 1);
@@ -1838,6 +1878,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     const r = seg.rhythm;
     const rr = t - st.lastV;
     const ev = { t, kind, seg: seg.index, rr: clamp(rr, 0.2, 3), ...extra };
+    if (kind === 'fusion' && dynamics.fusionShare != null) ev.fusion = dynamics.fusionShare;
     if (seg.heart.conditions.alternans && (kind === 'conducted' || kind === 'aberrant')) {
       ev.alternans = (st.alt++ % 2) === 1;
     }
@@ -1850,11 +1891,11 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     // A run of ectopic beats adapts on its own track.
     const ect = extra.ectopic === true;
     if (ect) {
-      st.qtEct = 0.85 * (st.prevEct ? st.qtEct : st.qtRR) + 0.15 * ev.rr;
-      ev.rrQT = 0.85 * st.qtEct + 0.15 * ev.rr;
+      st.qtEct = (1-adaptation) * (st.prevEct ? st.qtEct : st.qtRR) + adaptation * ev.rr;
+      ev.rrQT = (1-adaptation) * st.qtEct + adaptation * ev.rr;
     } else {
-      if (!st.prevEct) st.qtRR = 0.85 * st.qtRR + 0.15 * ev.rr;
-      ev.rrQT = st.prevEct ? st.qtRR : 0.85 * st.qtRR + 0.15 * ev.rr;
+      if (!st.prevEct) st.qtRR = (1-adaptation) * st.qtRR + adaptation * ev.rr;
+      ev.rrQT = st.prevEct ? st.qtRR : (1-adaptation) * st.qtRR + adaptation * ev.rr;
     }
     st.prevEct = ect;
     ventricular.push(ev);
@@ -1871,8 +1912,9 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     st.lastQT = qt;
     st.lastRR = ev.rr;
     st.lastV = t;
-    if (!extra.unsensed) st.lastVsensed = t;
-    st.dddVdue = null;
+    if (kind !== 'paced' && ['VVI','DDD'].includes(r.pacing.mode) && r.pacing.senseFailure &&
+        rng() < r.pacing.senseFailure) ev.unsensed = true;
+    if (!ev.unsensed) { st.lastVsensed = t; st.dddVdue = null; }
 
     const ventricularOrigin = kind === 'ventricular' || kind === 'paced' || kind === 'escape-ventricular';
     if (ventricularOrigin || kind === 'junctional') {
@@ -2079,7 +2121,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
         const due = pm.mode === 'VOO' ? st.vPaceNext : Math.max(sensed + interval, st.vPaceNext);
         if (t >= due) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
-          if (rng() >= pm.captureFailure) ventDepol(t + 0.002, 'paced', { focus: 'RV-apex' });
+          if (rng() >= pm.captureFailure) ventDepol(t + 0.002, 'paced', { focus: pacedFocus });
           st.vPaceNext = t + interval;
           if (pm.mode === 'VVI') st.lastVsensed = t;
         }
@@ -2089,12 +2131,13 @@ function simulate(spec, rng, requireMultiple = new Set()) {
         const conductedSoon = pendingV.some((p) => p.kind === 'conducted' && p.t <= t + 0.001);
         if (!conductedSoon) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
-          if (rng() >= pm.captureFailure) ventDepol(t + 0.002, 'paced', { focus: 'RV-apex' });
-          // discard the slower intrinsic conduction for this cycle
-          for (let i = pendingV.length - 1; i >= 0; i--) {
-            if (pendingV[i].kind !== 'conducted') continue;
-            if (pendingV[i].atrialRef) pendingV[i].atrialRef.conducted = false;
-            pendingV.splice(i, 1);
+          // Failed capture leaves the slower intrinsic impulse intact.
+          if (rng() >= pm.captureFailure && ventDepol(t + 0.002, 'paced', { focus: pacedFocus })) {
+            for (let i = pendingV.length - 1; i >= 0; i--) {
+              if (pendingV[i].kind !== 'conducted') continue;
+              if (pendingV[i].atrialRef) pendingV[i].atrialRef.conducted = false;
+              pendingV.splice(i, 1);
+            }
           }
         }
         st.dddVdue = null;
@@ -2411,6 +2454,7 @@ function checkSpec(spec = {}) {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('ECG spec must be an object');
   const out = specCheckKeys('spec', spec, SPEC_TOP_KEYS);
   if (out.physiology !== undefined) out.physiology = checkedSettings('physiology',out.physiology,physiologyFields);
+  if (out.physiology?.blockSide && !out.physiology.blockRate) throw new Error('Set physiology.blockRate to enable rate-dependent block');
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');
@@ -2853,7 +2897,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
   const beats = [];
   for (const v of sim.ventricular) {
     if (v.t < -margin || v.t > duration + 0.5) continue;
-    const heart = segHeart(v.seg);
+    const heart = spec.physiology ? dynamicHeart(segHeart(v.seg), v, spec.physiology, duration) : segHeart(v.seg);
     const phase = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
     const resp = phase * (spec.physiology?.breathing ?? 1);
     const variation = { frontal: 4 * resp, amp: 1 + 0.04 * resp + 0.012 * rng.normal() };
@@ -3858,6 +3902,20 @@ function describeTracing(ecg) {
     }
     if (profile?.habitus) h.other.push(`Simulated ${profile.habitus} body habitus`);
     if (profile?.orientation) h.other.push(`Frontal rotation ${profile.orientation}°`);
+    if (profile?.qtAdaptation != null) h.other.push(`QT adaptation weight ${profile.qtAdaptation}`);
+    if (profile?.ischaemia) h.isch.push(`Simulated lateral ischaemia: ${profile.ischaemia} over the recording`);
+    if (profile?.preExciteEvery && sg.heart.conduction.wpw && !['fibrillation','flutter'].includes(sg.rhythm.atrial.mechanism)) {
+      h.cond = h.cond.filter(s => !s.startsWith('Wolff'));
+      h.cond.push(`Intermittent pre-excitation: ${ven.filter(v => v.preexcitation > 0).length} pre-excited activations`);
+    }
+    if (profile?.blockRate && !sg.heart.conduction.rbbb && !sg.heart.conduction.lbbb) {
+      const n = ven.filter(v => v.kind === 'conducted' && 60/v.rr >= profile.blockRate).length;
+      h.cond.push(`Rate-dependent ${profile.blockSide || 'RBBB'} at ≥${profile.blockRate} bpm: ${n} affected beats`);
+    }
+    if (profile?.fusionShare && ven.some(v => v.kind === 'fusion')) h.cond.push(`Ventricular contribution to fusion: ${Math.round(profile.fusionShare * 100)}%`);
+    if (profile?.trackingLimit && sg.rhythm.pacing.mode === 'DDD') h.cond.push(`DDD tracking ceiling ${profile.trackingLimit} bpm`);
+    if (profile?.pacingSite && ven.some(v => v.kind === 'paced')) h.cond.push(`Ventricular pacing from ${profile.pacingSite}`);
+    if (ven.some(v => v.unsensed)) h.cond.push('Ventricular undersensing');
     // Axis: from the measured frontal QRS axis, when it is abnormal and the rhythm has organised QRS complexes
     const ax = m.qrsAxis;
     if (!age && single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
@@ -6801,6 +6859,17 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
         get('settingsInfo').innerHTML = `<p>${toolText(note.text)}</p><table>${[table.head,...table.rows].map(row =>
           `<tr>${row.map(v=>`<td>${toolText(v)}</td>`).join('')}</tr>`).join('')}</table>`;
       }
+      if (group === 'physiology') {
+        const beats = result.beats.filter(b => b.t >= 0 && b.t < result.duration).slice(0,30);
+        get('settingsInfo').insertAdjacentHTML('beforeend', `<h3>First ${beats.length} ventricular events · model timing</h3>
+          <table><tr><th>Time (s)</th><th>Activation</th><th>RR (ms)</th><th>PR (ms)</th><th>QRS (ms)</th><th>QT (ms)</th></tr>
+          ${beats.map(b => {
+            const flags = [b.kind, b.preexcitation > 0 && 'delta', b.heart.conduction.rbbb && 'RBBB', b.heart.conduction.lbbb && 'LBBB',
+              b.fusion && `${Math.round(b.fusion*100)}% ventricular`, b.kind==='paced' && b.focus].filter(Boolean);
+            const merged = b.fast || b.torsadesPhase != null || b.heart.conditions.hyperkalemia >= 4;
+            return `<tr><td>${b.t.toFixed(3)}</td><td>${toolText(flags.join(' · '))}</td><td>${Math.round(1000*b.rr)}</td><td>${b.pr ? Math.round(b.pr) : '—'}</td><td>${Math.round(b.qrsDuration)}</td><td>${merged ? '—' : Math.round(b.qt)}</td></tr>`;
+          }).join('')}</table>`);
+      }
       get('applySettings').disabled = false;
     } catch (error) { get('settingsStatus').textContent = error.message; }
   }
@@ -6816,7 +6885,7 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
 
 function physiologyTool(ctx) {
   settingsTool(ctx,'physiology',physiologyFields,
-    'Blank fields keep the usual defaults. Explicit heart and rhythm settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Orientation and breathing effects are illustrative. Preview shows up to 10 seconds.');
+    'Explicit case settings take precedence over age defaults. For a typical age example select “Start from profile defaults”. Try rate block with sinus arrhythmia, fusion share with Fusion beats, or tracking limits with DDD pacing. Pacing and fusion controls require matching events. Ischaemia changes over the full recording. Preview shows up to 10 seconds.');
 }
 
 // ---- web/app.js
