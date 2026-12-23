@@ -578,9 +578,15 @@ function checkStorage(blocked) {
     check(el('#ecg svg') && !el('#btnPdf').disabled,'session restore');
   } else {
     check(el('#editorMode').value==='Advanced','settings level after restart');
-    check(el('#caseList').length===1 && el('#caseList').selectedOptions[0].textContent==='Both blocks','ignore damaged cases');
+    check(el('#caseList').length===4 && el('#caseList').selectedOptions[0].textContent==='Both blocks','ignore damaged cases');
     el('#restoreCase').click();
     check(el('.view .settingWarnings').textContent.includes('Segment 2: RBBB'),'saved recording after restart');
+    for (const [index,title] of [[1,'Normal sinus rhythm'],[2,'Custom ECG'],[3,'Custom ECG']]) {
+      el('#openCases').click();
+      el('#caseList').selectedIndex=index;
+      el('#restoreCase').click();
+      check(el('#ecg title').textContent===title && !el('#btnPdf').disabled,'preset version restore '+index);
+    }
   }
   el('#openLibrary').click();
   if (blocked) {
@@ -622,7 +628,14 @@ try {
     const before = blocked
       ? `Object.defineProperty(window,'localStorage',{get(){throw new Error('Storage denied');}})`
       : `const key='ecg.cases.v1', savedCases=JSON.parse(localStorage.getItem(key));
-         localStorage.setItem(key,JSON.stringify([null,{name:'incomplete'},...savedCases]))`;
+         const original = savedCases[0].caseData.base;
+         if (original.presetVersion!==1) throw Error('version missing');
+         function fixture(name,preset,presetVersion) {
+           const snapshot={...original,preset,presetVersion};
+           return {name,caseData:{base:snapshot,current:snapshot}};
+         }
+         localStorage.setItem(key,JSON.stringify([null,{name:'incomplete'},...savedCases,
+           fixture('Legacy','normal'),fixture('Outdated','normal',2),fixture('Retired','gone',1),fixture('Invalid','normal',-1)]))`;
     writeFileSync(file,html.replace('<head>',()=>`<head><script>${before}</script>`).replace(/<\/body>(?=\s*<\/html>\s*$)/,()=>`<script>
       try { (${checkStorage})(${blocked}); document.body.textContent='STORAGE_PASS'; }
       catch (e) { document.body.textContent=e.stack; }

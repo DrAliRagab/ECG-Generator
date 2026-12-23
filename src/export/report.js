@@ -162,6 +162,7 @@ export function buildReport(ecg, ctx = {}) {
         ['Sampling rate', `${ecg.fs} Hz`],
         ['Paper', `${d.theme && typeof d.theme === 'string' ? d.theme : 'red'} grid, ${d.paperStyle || 'light'} style`],
         ['Random seed', String(ecg.seed)],
+        ...(ctx.presetId && ctx.presetVersion ? [['Preset',`${ctx.presetId} v${ctx.presetVersion}`]] : []),
       ],
     }],
   });

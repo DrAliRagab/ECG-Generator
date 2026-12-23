@@ -1,7 +1,7 @@
 import {
   renderSVG, renderPDF, renderReportHTML, describeTracing, checkSpec, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
 } from '../src/index.js';
-import { caseMetadata } from '../src/presets.js';
+import { caseMetadata, savedPreset } from '../src/presets.js';
 import { resolveDisplay } from '../src/validation/display.js';
 import { recordingCache } from '../src/runtime/recording.js';
 import { simulationRunner } from '../src/runtime/simulation.js';
@@ -793,18 +793,18 @@ function init() {
   let savedStyle = 'light';
   try { savedStyle = localStorage.getItem('ecg.paperStyle') || 'light'; } catch { /* storage unavailable */ }
   setPaperStyle(savedStyle, false);
-  state.history = setupHistory(state,({spec,display,preset})=>{
+  state.history = setupHistory(state,({spec,display,preset,presetVersion})=>{
     clearTimeout(state.timer);
     state.jsonDirty = state.newBase = false;
-    state.presetRef = PRESETS.find(p=>p.id===preset) || null;
+    state.presetRef = savedPreset(preset,presetVersion);
     state.spec = clone(spec);
     const selector = $('#preset');
-    if (!preset) {
+    if (!state.presetRef?.spec) {
       let custom = selector.querySelector('option[value=""]');
       if (!custom) { custom = new Option('Custom ECG',''); custom.disabled=true; selector.prepend(custom); }
       custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
     }
-    selector.value = preset || '';
+    selector.value = state.presetRef?.spec ? preset : '';
     for (const key of ['layout','leads','rowDuration','speed','gain','theme','title']) ui(key).value = display[key];
     setPaperStyle(display.paperStyle,false);
     specToUi();

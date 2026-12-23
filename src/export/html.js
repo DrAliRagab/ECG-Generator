@@ -42,7 +42,7 @@ export function renderReportHTML(ecg, opts = {}) {
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
     title, category: opts.category, description: opts.description, notes: opts.notes, presetId: opts.presetId,
-    display: opts, spec: opts.spec || ecg.spec, generatedAt,
+    display: opts, spec: opts.spec || ecg.spec, generatedAt, presetVersion:opts.presetVersion,
   });
   // On the page the ECG has no header of its own: the title and measurements are right above it.
   // The downloaded SVG is the complete one, so it still names the diagnosis when saved on its own.

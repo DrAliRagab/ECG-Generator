@@ -450,12 +450,13 @@ function pdfReviewPages(ecg, opts = {}) {
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
     title, category: opts.category, description: opts.description, notes: opts.notes, presetId: opts.presetId,
-    display: opts, spec: opts.spec || ecg.spec, generatedAt,
+    display: opts, spec: opts.spec || ecg.spec, generatedAt, presetVersion:opts.presetVersion,
   });
   const W = PDF_A4.h, H = PDF_A4.w; // landscape
   const P = new PdfPage(W, H);
   const mx = 8 * PDF_MM;
-  const ecgId = `${opts.presetId || 'custom'} · seed ${ecg.seed}`;
+  const version = opts.presetId && opts.presetVersion ? ` v${opts.presetVersion}` : '';
+  const ecgId = `${opts.presetId || 'custom'}${version} · seed ${ecg.seed}`;
 
   const rec = `${opts.speed} mm/s · ${opts.gain} mm/mV · ${opts.filterLabel || filterCaption(ecg.spec?.recording)}`;
 

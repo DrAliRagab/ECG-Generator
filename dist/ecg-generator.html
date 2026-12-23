@@ -3884,6 +3884,7 @@ function resolveDisplay(options = {}, preset = {}) {
   }
   if (d.generatedAt != null && (!(d.generatedAt instanceof Date) || !Number.isFinite(+d.generatedAt))) throw Error('Invalid generatedAt');
   if (d.pdfBytes != null && !(d.pdfBytes instanceof Uint8Array)) throw Error('Invalid pdfBytes');
+  if (d.presetVersion != null && (!Number.isSafeInteger(d.presetVersion) || d.presetVersion<1)) throw Error('Invalid presetVersion');
   if (d.notes != null) checkNotes(d.notes);
   return d;
 }
@@ -4707,6 +4708,7 @@ function buildReport(ecg, ctx = {}) {
         ['Sampling rate', `${ecg.fs} Hz`],
         ['Paper', `${d.theme && typeof d.theme === 'string' ? d.theme : 'red'} grid, ${d.paperStyle || 'light'} style`],
         ['Random seed', String(ecg.seed)],
+        ...(ctx.presetId && ctx.presetVersion ? [['Preset',`${ctx.presetId} v${ctx.presetVersion}`]] : []),
       ],
     }],
   });
@@ -5206,12 +5208,13 @@ function pdfReviewPages(ecg, opts = {}) {
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
     title, category: opts.category, description: opts.description, notes: opts.notes, presetId: opts.presetId,
-    display: opts, spec: opts.spec || ecg.spec, generatedAt,
+    display: opts, spec: opts.spec || ecg.spec, generatedAt, presetVersion:opts.presetVersion,
   });
   const W = PDF_A4.h, H = PDF_A4.w; // landscape
   const P = new PdfPage(W, H);
   const mx = 8 * PDF_MM;
-  const ecgId = `${opts.presetId || 'custom'} · seed ${ecg.seed}`;
+  const version = opts.presetId && opts.presetVersion ? ` v${opts.presetVersion}` : '';
+  const ecgId = `${opts.presetId || 'custom'}${version} · seed ${ecg.seed}`;
 
   const rec = `${opts.speed} mm/s · ${opts.gain} mm/mV · ${opts.filterLabel || filterCaption(ecg.spec?.recording)}`;
 
@@ -5528,7 +5531,7 @@ function renderReportHTML(ecg, opts = {}) {
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
     title, category: opts.category, description: opts.description, notes: opts.notes, presetId: opts.presetId,
-    display: opts, spec: opts.spec || ecg.spec, generatedAt,
+    display: opts, spec: opts.spec || ecg.spec, generatedAt, presetVersion:opts.presetVersion,
   });
   // On the page the ECG has no header of its own: the title and measurements are right above it.
   // The downloaded SVG is the complete one, so it still names the diagnosis when saved on its own.
@@ -6133,7 +6136,12 @@ const DIAGNOSES = [
 
 
 
-const P = (id, name, category, spec, display = {}, description = '') => ({ id, name, category, spec, display, description });
+// Stable ids outlive revisions. Increment only the affected entry when its
+// teaching content, simulation or paper defaults change. Legacy saves are v1.
+const presetRevisions = new Map();
+const P = (id, name, category, spec, display = {}, description = '') => ({
+  id, version:presetRevisions.get(id) ?? 1, name, category, spec, display, description,
+});
 
 const PRESETS = [
   // ------------------------------------------------------------------ Normal & sinus
@@ -6300,6 +6308,14 @@ function getPreset(id) {
   return PRESETS.find((p) => p.id === id);
 }
 
+// A stale reference keeps its provenance through undo and re-saving, but it
+// cannot attach the current catalogue entry's title or teaching material.
+function savedPreset(id,version=1) {
+  if (!id) return null;
+  const current = getPreset(id);
+  return current?.version===version ? current : {id,version};
+}
+
 // Keep the starting preset for the editor, but only attach its teaching material
 // to the original case. A new seed or reordering JSON keys does not change it.
 function caseMetadata(preset, spec) {
@@ -6307,9 +6323,9 @@ function caseMetadata(preset, spec) {
   const canonical = ({ seed, duration = 10, fs = 1000, ...rest }) => JSON.stringify({ duration, fs, ...rest }, (_, v) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
-  if (canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
+  if (!preset.spec || canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
   const { id, name, category, description, summary, source, features } = preset;
-  return { title: name, presetId: id, category, description,
+  return { title: name, presetId: id, presetVersion:preset.version, category, description,
     notes: summary || features ? { summary, source, features } : undefined };
 }
 
@@ -6357,6 +6373,9 @@ function presetCategories() {
 function createECG(options = {}) {
   const preset = options.preset ? getPreset(options.preset) : null;
   if (options.preset && !preset) throw new Error(`Unknown preset "${options.preset}"`);
+  if (options.presetVersion !== undefined && options.presetVersion !== preset?.version) {
+    throw Error('Unavailable presetVersion; replay the saved spec instead');
+  }
   const spec = deepMerge(preset ? preset.spec : {}, options.spec || {});
   if (options.seed !== undefined) spec.seed = options.seed;
   if (options.duration !== undefined) spec.duration = options.duration;
@@ -8112,7 +8131,8 @@ function setupHistory(state,restore) {
       for (const c of [item.caseData.base,item.caseData.current]) {
         checkSpec(c.spec);
         if (!Number.isFinite(c.spec.seed) || !displayKeys.every(k=>typeof c.display[k]==='string')) return false;
-        if (c.preset && !PRESETS.some(p=>p.id===c.preset)) return false;
+        if (c.preset != null && (typeof c.preset!=='string' || !c.preset)) return false;
+        if (c.presetVersion !== undefined && (!Number.isSafeInteger(c.presetVersion) || c.presetVersion<1)) return false;
       }
       return true;
     } catch { return false; }
@@ -8198,7 +8218,10 @@ function setupHistory(state,restore) {
           const group = key.startsWith('physiology.') ? 'physiology' : 'recording';
           next = resetKey(base,next,`spec.${group}`);
         }
-        if (!editedKeys(base.spec,next.spec).length) next.preset = base.preset;
+        if (!editedKeys(base.spec,next.spec).length) {
+          next.preset = base.preset;
+          next.presetVersion = base.presetVersion;
+        }
         restore(next);
         get('changes').querySelector('summary').focus();
       };
@@ -8215,7 +8238,8 @@ function setupHistory(state,restore) {
     commit() {
       const display = Object.fromEntries(displayKeys.map(key=>[key,field(key).value]));
       display.paperStyle = state.paperStyle;
-      current = {spec:JSON.parse(JSON.stringify({...state.spec,seed:state.lastEcg.seed})),display,preset:state.presetRef?.id || null};
+      current = {spec:JSON.parse(JSON.stringify({...state.spec,seed:state.lastEcg.seed})),display,
+        preset:state.presetRef?.id || null,presetVersion:state.presetRef?.version};
       if (state.newBase) { base=current; state.newBase=false; }
       history.record({base,current});
       get('undo').disabled = !history.canUndo;
@@ -9210,18 +9234,18 @@ function init() {
   let savedStyle = 'light';
   try { savedStyle = localStorage.getItem('ecg.paperStyle') || 'light'; } catch { /* storage unavailable */ }
   setPaperStyle(savedStyle, false);
-  state.history = setupHistory(state,({spec,display,preset})=>{
+  state.history = setupHistory(state,({spec,display,preset,presetVersion})=>{
     clearTimeout(state.timer);
     state.jsonDirty = state.newBase = false;
-    state.presetRef = PRESETS.find(p=>p.id===preset) || null;
+    state.presetRef = savedPreset(preset,presetVersion);
     state.spec = clone(spec);
     const selector = $('#preset');
-    if (!preset) {
+    if (!state.presetRef?.spec) {
       let custom = selector.querySelector('option[value=""]');
       if (!custom) { custom = new Option('Custom ECG',''); custom.disabled=true; selector.prepend(custom); }
       custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
     }
-    selector.value = preset || '';
+    selector.value = state.presetRef?.spec ? preset : '';
     for (const key of ['layout','leads','rowDuration','speed','gain','theme','title']) ui(key).value = display[key];
     setPaperStyle(display.paperStyle,false);
     specToUi();

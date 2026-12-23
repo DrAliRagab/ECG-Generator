@@ -3,7 +3,12 @@
 
 import { DIAGNOSES } from './litfl.js';
 
-const P = (id, name, category, spec, display = {}, description = '') => ({ id, name, category, spec, display, description });
+// Stable ids outlive revisions. Increment only the affected entry when its
+// teaching content, simulation or paper defaults change. Legacy saves are v1.
+const presetRevisions = new Map();
+const P = (id, name, category, spec, display = {}, description = '') => ({
+  id, version:presetRevisions.get(id) ?? 1, name, category, spec, display, description,
+});
 
 export const PRESETS = [
   // ------------------------------------------------------------------ Normal & sinus
@@ -170,6 +175,14 @@ export function getPreset(id) {
   return PRESETS.find((p) => p.id === id);
 }
 
+// A stale reference keeps its provenance through undo and re-saving, but it
+// cannot attach the current catalogue entry's title or teaching material.
+export function savedPreset(id,version=1) {
+  if (!id) return null;
+  const current = getPreset(id);
+  return current?.version===version ? current : {id,version};
+}
+
 // Keep the starting preset for the editor, but only attach its teaching material
 // to the original case. A new seed or reordering JSON keys does not change it.
 export function caseMetadata(preset, spec) {
@@ -177,9 +190,9 @@ export function caseMetadata(preset, spec) {
   const canonical = ({ seed, duration = 10, fs = 1000, ...rest }) => JSON.stringify({ duration, fs, ...rest }, (_, v) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
-  if (canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
+  if (!preset.spec || canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
   const { id, name, category, description, summary, source, features } = preset;
-  return { title: name, presetId: id, category, description,
+  return { title: name, presetId: id, presetVersion:preset.version, category, description,
     notes: summary || features ? { summary, source, features } : undefined };
 }
 

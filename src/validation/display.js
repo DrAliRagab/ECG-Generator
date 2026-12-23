@@ -70,6 +70,7 @@ export function resolveDisplay(options = {}, preset = {}) {
   }
   if (d.generatedAt != null && (!(d.generatedAt instanceof Date) || !Number.isFinite(+d.generatedAt))) throw Error('Invalid generatedAt');
   if (d.pdfBytes != null && !(d.pdfBytes instanceof Uint8Array)) throw Error('Invalid pdfBytes');
+  if (d.presetVersion != null && (!Number.isSafeInteger(d.presetVersion) || d.presetVersion<1)) throw Error('Invalid presetVersion');
   if (d.notes != null) checkNotes(d.notes);
   return d;
 }

@@ -35,6 +35,9 @@ export { leadLandmarks } from './measurements/amplitudes.js';
 export function createECG(options = {}) {
   const preset = options.preset ? getPreset(options.preset) : null;
   if (options.preset && !preset) throw new Error(`Unknown preset "${options.preset}"`);
+  if (options.presetVersion !== undefined && options.presetVersion !== preset?.version) {
+    throw Error('Unavailable presetVersion; replay the saved spec instead');
+  }
   const spec = deepMerge(preset ? preset.spec : {}, options.spec || {});
   if (options.seed !== undefined) spec.seed = options.seed;
   if (options.duration !== undefined) spec.duration = options.duration;

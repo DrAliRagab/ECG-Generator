@@ -120,12 +120,14 @@ export interface ReportOptions extends RenderOptions {
   category?: string;
   description?: string;
   presetId?: string;
+  presetVersion?: number;
   spec?: ECGSpec;
   generatedAt?: Date;
 }
 
 export interface Preset {
   id: string;
+  version: number;
   name: string;
   category: string;
   spec: ECGSpec;
@@ -138,6 +140,7 @@ export interface Preset {
 
 export interface CreateECGOptions extends RenderOptions {
   preset?: string;
+  presetVersion?: number;
   spec?: ECGSpec;
   seed?: number;
   duration?: number;

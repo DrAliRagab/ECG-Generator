@@ -6,7 +6,8 @@ import { generateECG, checkSpec, PRESETS, resolveDisplay, renderSVG, renderPDF, 
 import { recordingJSON } from '../src/export/json.js';
 import { recordingCache } from '../src/runtime/recording.js';
 import { simulationRunner, simulateMessage } from '../src/runtime/simulation.js';
-import { leadLandmarks, getPreset } from '../src/index.js';
+import { leadLandmarks, getPreset, createECG } from '../src/index.js';
+import { caseMetadata, savedPreset } from '../src/presets.js';
 import { teachingMarks } from '../src/education/explanations.js';
 
 test('all production modules are bundled once, imports resolve and simulation stays independent of presentation', async () => {
@@ -37,6 +38,28 @@ test('recording export replays resolved defaults and samples', () => {
   const replay = checkSpec(JSON.parse(recordingJSON(e,e.spec)));
   assert.deepEqual(replay,{seed:12,fs:1000,duration:10});
   assert.deepEqual(generateECG(replay).leads,e.leads);
+});
+
+test('stable preset ids, version-pinned reproduction and safe legacy or retired cases', () => {
+  assert.equal(new Set(PRESETS.map(p=>p.id)).size,PRESETS.length);
+  for (const p of PRESETS) {
+    assert.ok(Number.isSafeInteger(p.version) && p.version>=1);
+    assert.equal(savedPreset(p.id,p.version),p);
+    assert.equal(caseMetadata(p,p.spec).presetVersion,p.version);
+  }
+  const {ecg,preset:p} = createECG({preset:'normal',presetVersion:1,seed:7});
+  assert.equal(savedPreset(p.id),p);
+  assert.equal(savedPreset(null),null);
+  assert.throws(()=>createECG({preset:p.id,presetVersion:2}),/presetVersion/);
+  for (const stale of [savedPreset('gone'),savedPreset(p.id,2)]) {
+    assert.deepEqual(caseMetadata(stale,p.spec),{title:'Custom ECG'});
+  }
+  assert.equal(caseMetadata(p,{...p.spec,noise:false}).presetVersion,undefined);
+  const meta = caseMetadata(p,ecg.spec);
+  assert.match(renderReportHTML(ecg,meta),/normal v1/);
+  const subject = Buffer.from(renderPDF(ecg,meta)).toString('latin1').match(/\/Subject <FEFF([\da-f]+)>/i)[1];
+  assert.match(Buffer.from(subject,'hex').swap16().toString('utf16le'),/normal v1/);
+  for (const presetVersion of [0,1.5]) assert.throws(()=>resolveDisplay({presetVersion}),/presetVersion/);
 });
 
 test('model landmarks link visible instants to events even for clipped or segmented beats', () => {

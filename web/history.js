@@ -1,4 +1,4 @@
-import { checkSpec, PRESETS } from '../src/index.js';
+import { checkSpec } from '../src/index.js';
 import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui/history.js';
 import { localList } from '../src/ui/library.js';
 
@@ -22,7 +22,8 @@ export function setupHistory(state,restore) {
       for (const c of [item.caseData.base,item.caseData.current]) {
         checkSpec(c.spec);
         if (!Number.isFinite(c.spec.seed) || !displayKeys.every(k=>typeof c.display[k]==='string')) return false;
-        if (c.preset && !PRESETS.some(p=>p.id===c.preset)) return false;
+        if (c.preset != null && (typeof c.preset!=='string' || !c.preset)) return false;
+        if (c.presetVersion !== undefined && (!Number.isSafeInteger(c.presetVersion) || c.presetVersion<1)) return false;
       }
       return true;
     } catch { return false; }
@@ -108,7 +109,10 @@ export function setupHistory(state,restore) {
           const group = key.startsWith('physiology.') ? 'physiology' : 'recording';
           next = resetKey(base,next,`spec.${group}`);
         }
-        if (!editedKeys(base.spec,next.spec).length) next.preset = base.preset;
+        if (!editedKeys(base.spec,next.spec).length) {
+          next.preset = base.preset;
+          next.presetVersion = base.presetVersion;
+        }
         restore(next);
         get('changes').querySelector('summary').focus();
       };
@@ -125,7 +129,8 @@ export function setupHistory(state,restore) {
     commit() {
       const display = Object.fromEntries(displayKeys.map(key=>[key,field(key).value]));
       display.paperStyle = state.paperStyle;
-      current = {spec:JSON.parse(JSON.stringify({...state.spec,seed:state.lastEcg.seed})),display,preset:state.presetRef?.id || null};
+      current = {spec:JSON.parse(JSON.stringify({...state.spec,seed:state.lastEcg.seed})),display,
+        preset:state.presetRef?.id || null,presetVersion:state.presetRef?.version};
       if (state.newBase) { base=current; state.newBase=false; }
       history.record({base,current});
       get('undo').disabled = !history.canUndo;
