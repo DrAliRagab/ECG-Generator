@@ -3,8 +3,27 @@ import assert from 'node:assert/strict';
 import { generateECG, renderSVG, getPreset } from '../src/index.js';
 import { calipers, marchingTicks, paperCell } from '../src/training-measure.js';
 import { quizDeck, quizQuestion, quizTopics, quizMark, quizReview, quizSeconds } from '../src/training-quiz.js';
+import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monitor.js';
 
 const sampleCase = id => generateECG({ ...getPreset(id).spec, seed: 7 });
+test('monitor: beat sounds once across loop boundaries, no warmup events, CSV follows samples', () => {
+  const ecg = sampleCase('normal');
+  const events = monitorEvents(ecg, 0, 10);
+  assert.equal(events.length, ecg.measurements.beatCounts.conducted);
+  assert.deepEqual(monitorEvents(ecg, events[0], events[1]), [events[1]]);
+  assert.deepEqual(monitorEvents(ecg, 9, 21), [0,10,20].flatMap(offset => events.map(t => t + offset)).filter(t => t > 9 && t <= 21));
+  const csv = monitorCSV(ecg, ['I','II'], 9.999, 10.001).split('\n');
+  assert.equal(csv[0], 'elapsed_s,I,II');
+  assert.equal(csv[2], `0.001000,${ecg.leads.I[0]},${ecg.leads.II[0]}`);
+});
+test('monitor: rate and rhythm alarms clear at restart', () => {
+  for (const [id,alarm] of [['normal',''],['vf-coarse','Disorganised'],['v-flutter','Disorganised'],['vt','High'],['asystole','No QRS'],['chb-wide','Low']]) {
+    const ecg = sampleCase(id);
+    assert.ok(monitorStatus(ecg, 6).alarm.startsWith(alarm), id);
+    assert.equal(monitorStatus(ecg, 10).rate, null);
+  }
+  assert.equal(monitorStatus(sampleCase('normal'), 5).alarm, '');
+});
 test('quiz bank: unique options, generated numeric keys, grading and complete interpretations', () => {
   assert.equal(quizTopics.length, 10);
   for (const advanced of [true, false]) for (const topic of quizTopics) {

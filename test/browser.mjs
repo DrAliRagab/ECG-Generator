@@ -129,6 +129,21 @@ function checkApp(presets) {
   Date.now = now;
   check(el('#toolBody h3').textContent.includes('Time expired'), 'timeout');
   el('#closeTool').click();
+  tool('Monitor');
+  el('#pauseMonitor').click();
+  el('#freezeMonitor').click();
+  check(!el('#reviewBar').hidden && el('#monitorTime').textContent.includes('Paused'), 'freeze and review');
+  change('#rhythmChoice','vt');
+  el('#switchRhythm').click();
+  check(el('#monitorName').textContent.includes('tachycardia') && el('#reviewBar').hidden, 'live change');
+  el('#defib').click();
+  check(el('#monitorAlarm').textContent.includes('Disorganised'), 'VF alarm');
+  el('#cardiovert').click();
+  check(el('#monitorName').textContent.includes('AF') && !el('#monitorAlarm').textContent, 'cardioversion');
+  el('#recordMonitor').click();
+  check(el('#defib').disabled, 'record locks sources');
+  el('#closeTool').click();
+  check(!el('#traces') && title() === 'Normal sinus rhythm', 'monitor teardown');
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));

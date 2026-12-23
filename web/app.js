@@ -4,6 +4,7 @@ import {
 import { caseMetadata } from '../src/presets.js';
 import { measureTool } from './tools.js';
 import { quizTool } from './quiz.js';
+import { monitorTool } from './monitor.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -618,7 +619,7 @@ function setupTraining() {
     dialog.scrollTop = 0;
     cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data });
   }
-  const tools = { Measure: measureTool, Quiz: quizTool };
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool };
   for (const name of Object.keys(tools)) {
     const button = document.createElement('button');
     button.textContent = name;
