@@ -203,6 +203,16 @@
     #library select { flex:1; min-width:0 }
     #librarySearch { flex-basis:100% }
   }
+  #panel .modified, .seg.modified { outline:2px solid var(--accent); outline-offset:1px }
+  #panel summary.modified { outline:none; color:var(--accent) }
+  #panel summary.modified::after { content:' •' }
+  #changedFields { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; overflow-wrap:anywhere; margin:8px 0 }
+  #changes { padding:6px 10px; border-radius:8px; background:var(--soft) }
+  #cases { max-width:480px }
+  #cases label { display:block; margin:12px 0 5px; font-weight:600 }
+  #cases .toolrow input { min-width:100px; flex:1 }
+  #cases p { overflow-wrap:anywhere }
+  button:disabled { opacity:.5; cursor:default }
 </style>
 </head>
 <body>
@@ -228,6 +238,9 @@
   <div class="note" id="presetNote"></div>
   <input type="search" id="settingSearch" aria-label="Search all settings" placeholder="Find a setting at any level…" autocomplete="off">
   <div class="note" id="settingStatus" role="status"></div>
+  <details id="changes" hidden><summary id="changeCount"></summary>
+    <div id="changedFields"></div><button id="resetAll">Reset all changes</button>
+  </details>
   <div class="warn" id="segWarn">This preset is built from time segments (e.g. sinus → VT). The controls below edit the base rhythm; segment changes are in the JSON tab.</div>
 
   <details><summary>Display</summary>
@@ -384,8 +397,10 @@
     <label for="preset">Preset</label>
     <select id="preset"></select>
     <button id="openLibrary" aria-haspopup="dialog">Library</button>
+    <button id="openCases" aria-haspopup="dialog">Saved</button>
   </div>
   <div class="toolbar">
+    <span class="tgroup"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></span>
     <span class="tgroup">
     <button class="primary ibtn" id="btnGen" title="Generate (new tracing with the current settings)" aria-label="Generate"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg></button>
     </span>
@@ -412,6 +427,18 @@
   <div id="about" hidden></div>
 </section>
 </main>
+<dialog id="cases" class="workspaceDialog" aria-labelledby="casesTitle">
+  <div class="dialogBar"><h2 id="casesTitle">Saved configurations</h2><button id="closeCases">Close</button></div>
+  <p>Store this case, seed and paper settings in this browser. Use synthetic data only.</p>
+  <p id="sessionOnly" hidden>Storage unavailable. Your changes will only last for this session.</p>
+  <form id="saveForm"><label for="caseName">Name this configuration</label>
+    <div class="toolrow"><input type="text" id="caseName" required maxlength="64"><button id="saveCase" class="primary">Save</button></div>
+  </form>
+  <p id="saveStatus" role="status"></p>
+  <label for="caseList">Saved in this browser</label><select id="caseList"></select>
+  <div class="toolrow"><button id="restoreCase">Restore</button><button id="deleteCase">Delete…</button></div>
+  <div class="toolrow" id="confirmDelete" hidden>Delete this configuration?<button id="cancelDelete">Cancel</button><button id="removeCase">Delete permanently</button></div>
+</dialog>
 <dialog id="library" class="workspaceDialog" aria-labelledby="libraryTitle">
   <div class="dialogBar"><h2 id="libraryTitle">Preset library</h2><button id="closeLibrary">Close</button></div>
   <p>Lead II · four-second previews at seed 7. Choose a case to load it with your current seed.</p>

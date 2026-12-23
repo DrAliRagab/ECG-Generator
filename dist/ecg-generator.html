@@ -203,6 +203,16 @@
     #library select { flex:1; min-width:0 }
     #librarySearch { flex-basis:100% }
   }
+  #panel .modified, .seg.modified { outline:2px solid var(--accent); outline-offset:1px }
+  #panel summary.modified { outline:none; color:var(--accent) }
+  #panel summary.modified::after { content:' •' }
+  #changedFields { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; overflow-wrap:anywhere; margin:8px 0 }
+  #changes { padding:6px 10px; border-radius:8px; background:var(--soft) }
+  #cases { max-width:480px }
+  #cases label { display:block; margin:12px 0 5px; font-weight:600 }
+  #cases .toolrow input { min-width:100px; flex:1 }
+  #cases p { overflow-wrap:anywhere }
+  button:disabled { opacity:.5; cursor:default }
 </style>
 </head>
 <body>
@@ -228,6 +238,9 @@
   <div class="note" id="presetNote"></div>
   <input type="search" id="settingSearch" aria-label="Search all settings" placeholder="Find a setting at any level…" autocomplete="off">
   <div class="note" id="settingStatus" role="status"></div>
+  <details id="changes" hidden><summary id="changeCount"></summary>
+    <div id="changedFields"></div><button id="resetAll">Reset all changes</button>
+  </details>
   <div class="warn" id="segWarn">This preset is built from time segments (e.g. sinus → VT). The controls below edit the base rhythm; segment changes are in the JSON tab.</div>
 
   <details><summary>Display</summary>
@@ -384,8 +397,10 @@
     <label for="preset">Preset</label>
     <select id="preset"></select>
     <button id="openLibrary" aria-haspopup="dialog">Library</button>
+    <button id="openCases" aria-haspopup="dialog">Saved</button>
   </div>
   <div class="toolbar">
+    <span class="tgroup"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></span>
     <span class="tgroup">
     <button class="primary ibtn" id="btnGen" title="Generate (new tracing with the current settings)" aria-label="Generate"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg></button>
     </span>
@@ -412,6 +427,18 @@
   <div id="about" hidden></div>
 </section>
 </main>
+<dialog id="cases" class="workspaceDialog" aria-labelledby="casesTitle">
+  <div class="dialogBar"><h2 id="casesTitle">Saved configurations</h2><button id="closeCases">Close</button></div>
+  <p>Store this case, seed and paper settings in this browser. Use synthetic data only.</p>
+  <p id="sessionOnly" hidden>Storage unavailable. Your changes will only last for this session.</p>
+  <form id="saveForm"><label for="caseName">Name this configuration</label>
+    <div class="toolrow"><input type="text" id="caseName" required maxlength="64"><button id="saveCase" class="primary">Save</button></div>
+  </form>
+  <p id="saveStatus" role="status"></p>
+  <label for="caseList">Saved in this browser</label><select id="caseList"></select>
+  <div class="toolrow"><button id="restoreCase">Restore</button><button id="deleteCase">Delete…</button></div>
+  <div class="toolrow" id="confirmDelete" hidden>Delete this configuration?<button id="cancelDelete">Cancel</button><button id="removeCase">Delete permanently</button></div>
+</dialog>
 <dialog id="library" class="workspaceDialog" aria-labelledby="libraryTitle">
   <div class="dialogBar"><h2 id="libraryTitle">Preset library</h2><button id="closeLibrary">Close</button></div>
   <p>Lead II · four-second previews at seed 7. Choose a case to load it with your current seed.</p>
@@ -7241,7 +7268,7 @@ const fieldNames = {
 function setupSettings(panel) {
   const mode = panel.querySelector('#editorMode'), search = panel.querySelector('#settingSearch');
   const status = panel.querySelector('#settingStatus');
-  const groups = [...panel.querySelectorAll(':scope > details')].map((section,index) => {
+  const groups = [...panel.querySelectorAll(':scope > details:not(#changes)')].map((section,index) => {
     const summary = section.querySelector('summary'), name = summary.textContent;
     const help = document.createElement('p');
     help.className = 'settingHelp';
@@ -7301,7 +7328,7 @@ function setupSettings(panel) {
     }
     if (e.key==='Enter') {
       e.preventDefault();
-      panel.querySelector('details:not([hidden]) > :not([hidden]):is(textarea,button), details:not([hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
+      panel.querySelector('details[open]:not(#changes,[hidden]) > :not([hidden]):is(textarea,button), details[open]:not(#changes,[hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
     }
   };
   filter();
@@ -7425,7 +7452,205 @@ function setupLibrary(search, choose) {
   return id=>recent.replace(rememberPreset(recent.items,id));
 }
 
+// ---- src/ui-history.js
+// A checkpoint contains only JSON data, never signal buffers or DOM nodes.
+function editorHistory() {
+  const entries = [];
+  let index = -1;
+  return {
+    get canUndo() { return index>0; },
+    get canRedo() { return index+1<entries.length; },
+    record(snapshot) {
+      const text = JSON.stringify(snapshot);
+      if (text===entries[index]) return;
+      entries.splice(index+1,entries.length,text);
+      if (entries.length>51) entries.shift();
+      index = entries.length-1;
+    },
+    move(delta) {
+      const next = index+delta;
+      if (!entries[next]) return null;
+      index = next;
+      return JSON.parse(entries[index]);
+    },
+  };
+}
+
+const isGroup = value => value !== null && typeof value==='object' && !Array.isArray(value);
+
+// Arrays represent ordered rules or segments. Restore each list atomically.
+function editedKeys(base, current, prefix='') {
+  const changed = [];
+  for (const key of new Set([...Object.keys(base),...Object.keys(current)])) {
+    const a = base[key], b = current[key], path = prefix+key;
+    if (JSON.stringify(a)===JSON.stringify(b)) continue;
+    if ((isGroup(a) || a===undefined) && (isGroup(b) || b===undefined)) {
+      changed.push(...editedKeys(a || {},b || {},path+'.'));
+    } else changed.push(path);
+  }
+  return changed;
+}
+
+function resetKey(base,current,path) {
+  const [key,...rest] = path.split('.');
+  const copy = {...current};
+  if (rest.length) {
+    const child = resetKey(base?.[key],current?.[key],rest.join('.'));
+    if (Object.keys(child).length || base?.[key]) copy[key] = child;
+    else delete copy[key];
+  } else if (base && Object.hasOwn(base,key)) copy[key] = base[key];
+  else delete copy[key];
+  return copy;
+}
+
+function saveCase(items,name,caseData) {
+  const label = name.trim();
+  if (!label || label.length>64) throw new Error('Enter a name of 1–64 characters.');
+  if (items.some(item=>item.name.toLowerCase()===label.toLowerCase())) throw new Error('That name is taken. Choose another name.');
+  return [{name:label,caseData},...items];
+}
+
+// ---- web/history.js
+
+
+
+
+const displayKeys = ['layout','leads','rowDuration','speed','gain','theme','title'];
+const relatedControls = {
+  'rhythm.atrial.pause':['pauseProb','pauseDur'], 'rhythm.escape':['escapeType','escapeRate'],
+  'rhythm.ectopy':['pvcPattern','pacPattern'], noise:['noise','hum'],
+  'heart.conditions.hyperkalemia':['potassium'], 'heart.conditions.hypokalemia':['potassium'],
+  'heart.conditions.hypercalcemia':['calcium'], 'heart.conditions.hypocalcemia':['calcium'],
+  'heart.conditions.lowVoltage':['lowVoltage'],
+};
+
+function setupHistory(state,restore) {
+  const get = id=>document.getElementById(id);
+  const field = key=>document.querySelector(`[data-ui="${key}"]`);
+  const history = editorHistory();
+  let base, current;
+  function validCase(item) {
+    try {
+      if (!item.name?.trim() || item.name.length>64) return false;
+      for (const c of [item.caseData.base,item.caseData.current]) {
+        checkSpec(c.spec);
+        if (!Number.isFinite(c.spec.seed) || !displayKeys.every(k=>typeof c.display[k]==='string')) return false;
+        if (c.preset && !PRESETS.some(p=>p.id===c.preset)) return false;
+      }
+      return true;
+    } catch { return false; }
+  }
+  const saved = localList('ecg.cases.v1',validCase,()=>localStorage);
+  const selection = get('caseList'), message = get('saveStatus');
+  function updateSaved() {
+    selection.replaceChildren(...saved.items.map(({name},i)=>new Option(name,String(i))));
+    if (!saved.items.length) selection.add(new Option('No saved configurations',''));
+    get('restoreCase').disabled = get('deleteCase').disabled = !saved.items.length;
+    get('sessionOnly').hidden = saved.persistent;
+    get('confirmDelete').hidden = true;
+  }
+  get('openCases').onclick = () => {
+    updateSaved();
+    message.textContent = '';
+    get('caseName').value = '';
+    get('cases').showModal();
+  };
+  get('closeCases').onclick = () => get('cases').close();
+  get('saveForm').onsubmit = e=>{
+    e.preventDefault();
+    if (get('saveCase').disabled) return;
+    try {
+      saved.replace(saveCase(saved.items,get('caseName').value,{base,current}));
+      updateSaved();
+      message.textContent = `Saved “${saved.items[0].name}”.`;
+      get('caseName').value = '';
+    } catch (err) { message.textContent = err.message; }
+  };
+  selection.onchange = () => { get('confirmDelete').hidden=true; };
+  get('deleteCase').onclick = () => { get('confirmDelete').hidden=false; get('cancelDelete').focus(); };
+  get('cancelDelete').onclick = () => { selection.onchange(); get('deleteCase').focus(); };
+  get('removeCase').onclick = () => {
+    saved.replace(saved.items.filter((_,i)=>i!==selection.selectedIndex));
+    updateSaved();
+    message.textContent = 'Configuration deleted.';
+    selection.focus();
+  };
+  function load(snapshot) {
+    if (!snapshot) return;
+    base = snapshot.base;
+    restore(snapshot.current);
+  }
+  get('restoreCase').onclick = () => {
+    get('cases').close();
+    load(saved.items[selection.selectedIndex].caseData);
+  };
+  get('undo').onclick = () => load(history.move(state.lastEcg ? -1 : 0));
+  get('redo').onclick = () => load(history.move(1));
+
+  function showChanges() {
+    const list = get('changedFields');
+    list.replaceChildren();
+    document.querySelectorAll('.modified').forEach(el=>el.classList.remove('modified'));
+    const changes = editedKeys({spec:base.spec,display:base.display},{spec:current.spec,display:current.display});
+    get('changes').hidden = !changes.length;
+    get('changeCount').textContent = `${changes.length} modified setting${changes.length===1?'':'s'}`;
+    for (const path of changes) {
+      const key = path.slice(path.indexOf('.')+1);
+      const direct = [...document.querySelectorAll('[data-path]')].find(el=>el.dataset.path===key);
+      const linked = Object.keys(relatedControls).find(k=>key===k || key.startsWith(k+'.'));
+      const controls = linked ? relatedControls[linked].map(field) : [direct || (displayKeys.includes(key) && field(key))];
+      if (/^heart\.conditions\.(leftMain|diffuseIschemia|pericarditis|wellens|deWinter)$/.test(key)) controls.push(field('stGlobal'));
+      if (key==='heart.infarcts') controls.push(get('btnAddMI'));
+      if (key==='paperStyle') controls.push(document.querySelector('.seg'));
+      for (const el of controls) if (el) {
+        el.classList.add('modified');
+        el.closest('details')?.querySelector('summary').classList.add('modified');
+      }
+      const label = document.createElement('span');
+      label.textContent = direct?.getAttribute('aria-label') || direct?.labels[0]?.textContent.trim() || key;
+      const button = document.createElement('button');
+      button.textContent = 'Reset';
+      button.setAttribute('aria-label','Reset '+label.textContent);
+      button.dataset.reset = path;
+      button.onclick = () => {
+        let next = resetKey(base,current,path);
+        // Contact needs an electrode, timing needs a fault, and some filter
+        // cutoffs depend on the sample rate. Reset dependent options together
+        // only if restoring one field would produce an invalid specification.
+        try { checkSpec(next.spec); } catch {
+          const group = key.startsWith('physiology.') ? 'physiology' : 'recording';
+          next = resetKey(base,next,`spec.${group}`);
+        }
+        if (!editedKeys(base.spec,next.spec).length) next.preset = base.preset;
+        restore(next);
+        get('changes').querySelector('summary').focus();
+      };
+      list.append(label,button);
+    }
+  }
+  get('resetAll').onclick = () => restore(base);
+  return {
+    pending() {
+      get('undo').disabled = !current;
+      get('redo').disabled = get('saveCase').disabled = true;
+      get('changes').hidden = true;
+    },
+    commit() {
+      const display = Object.fromEntries(displayKeys.map(key=>[key,field(key).value]));
+      display.paperStyle = state.paperStyle;
+      current = {spec:JSON.parse(JSON.stringify({...state.spec,seed:state.lastEcg.seed})),display,preset:state.presetRef?.id || null};
+      if (state.newBase) { base=current; state.newBase=false; }
+      history.record({base,current});
+      get('undo').disabled = !history.canUndo;
+      get('redo').disabled = !history.canRedo;
+      get('saveCase').disabled = false;
+      showChanges();
+    },
+  };
+}
+
 // ---- web/app.js
+
 
 
 
@@ -7894,6 +8119,7 @@ function setExports(enabled) {
 }
 
 function invalidate(message) {
+  state.history.pending();
   clearTimeout(state.timer);
   state.lastEcg = null;
   state.lastSvg = '';
@@ -7908,10 +8134,12 @@ function generate() {
   const t = performance.now();
   try {
     const ecg = generateECG(clone(state.spec));
+    state.spec.seed ??= ecg.seed;
     state.meta = caseMetadata(state.presetRef, state.spec);
     const svg = renderSVG(ecg, { ...displayOpts(), notes: undefined }); // the summary is shown in the About panel, not on the paper
     state.lastSvg = svg;
     state.lastEcg = ecg;
+    state.history.commit();
     $('#ecg').innerHTML = svg;
     showAbout(ecg);
     setExports(true);
@@ -8029,6 +8257,7 @@ function loadPreset(id) {
 }
 
 function applyPreset(p, spec) {
+  state.newBase = true;
   state.rememberPreset(p.id);
   state.spec = spec;
   state.jsonDirty = false;
@@ -8081,6 +8310,7 @@ function setupTraining() {
     generate();
   }
   function applyScenario(spec) {
+    state.newBase = true;
     ui('layout').value = 'strip';
     ui('leads').value = 'II,V3';
     ui('rowDuration').value = '10';
@@ -8167,6 +8397,23 @@ function init() {
   let savedStyle = 'light';
   try { savedStyle = localStorage.getItem('ecg.paperStyle') || 'light'; } catch { /* storage unavailable */ }
   setPaperStyle(savedStyle, false);
+  state.history = setupHistory(state,({spec,display,preset})=>{
+    clearTimeout(state.timer);
+    state.jsonDirty = state.newBase = false;
+    state.presetRef = PRESETS.find(p=>p.id===preset) || null;
+    state.spec = clone(spec);
+    const selector = $('#preset');
+    if (!preset) {
+      let custom = selector.querySelector('option[value=""]');
+      if (!custom) { custom = new Option('Custom ECG',''); custom.disabled=true; selector.prepend(custom); }
+      custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
+    }
+    selector.value = preset || '';
+    for (const key of ['layout','leads','rowDuration','speed','gain','theme','title']) ui(key).value = display[key];
+    setPaperStyle(display.paperStyle,false);
+    specToUi();
+    generate();
+  });
   segBtns.forEach((b, i) => {
     b.onclick = () => setPaperStyle(b.dataset.style);
     b.onkeydown = (e) => {

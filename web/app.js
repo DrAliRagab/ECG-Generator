@@ -13,6 +13,7 @@ import { physiologyTool, artefactTool } from './physiology.js';
 import { profileInput } from '../src/phys-profile.js';
 import { setupSettings } from './settings.js';
 import { setupLibrary } from './library.js';
+import { setupHistory } from './history.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -468,6 +469,7 @@ function setExports(enabled) {
 }
 
 function invalidate(message) {
+  state.history.pending();
   clearTimeout(state.timer);
   state.lastEcg = null;
   state.lastSvg = '';
@@ -482,10 +484,12 @@ function generate() {
   const t = performance.now();
   try {
     const ecg = generateECG(clone(state.spec));
+    state.spec.seed ??= ecg.seed;
     state.meta = caseMetadata(state.presetRef, state.spec);
     const svg = renderSVG(ecg, { ...displayOpts(), notes: undefined }); // the summary is shown in the About panel, not on the paper
     state.lastSvg = svg;
     state.lastEcg = ecg;
+    state.history.commit();
     $('#ecg').innerHTML = svg;
     showAbout(ecg);
     setExports(true);
@@ -603,6 +607,7 @@ function loadPreset(id) {
 }
 
 function applyPreset(p, spec) {
+  state.newBase = true;
   state.rememberPreset(p.id);
   state.spec = spec;
   state.jsonDirty = false;
@@ -655,6 +660,7 @@ function setupTraining() {
     generate();
   }
   function applyScenario(spec) {
+    state.newBase = true;
     ui('layout').value = 'strip';
     ui('leads').value = 'II,V3';
     ui('rowDuration').value = '10';
@@ -741,6 +747,23 @@ function init() {
   let savedStyle = 'light';
   try { savedStyle = localStorage.getItem('ecg.paperStyle') || 'light'; } catch { /* storage unavailable */ }
   setPaperStyle(savedStyle, false);
+  state.history = setupHistory(state,({spec,display,preset})=>{
+    clearTimeout(state.timer);
+    state.jsonDirty = state.newBase = false;
+    state.presetRef = PRESETS.find(p=>p.id===preset) || null;
+    state.spec = clone(spec);
+    const selector = $('#preset');
+    if (!preset) {
+      let custom = selector.querySelector('option[value=""]');
+      if (!custom) { custom = new Option('Custom ECG',''); custom.disabled=true; selector.prepend(custom); }
+      custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
+    }
+    selector.value = preset || '';
+    for (const key of ['layout','leads','rowDuration','speed','gain','theme','title']) ui(key).value = display[key];
+    setPaperStyle(display.paperStyle,false);
+    specToUi();
+    generate();
+  });
   segBtns.forEach((b, i) => {
     b.onclick = () => setPaperStyle(b.dataset.style);
     b.onkeydown = (e) => {

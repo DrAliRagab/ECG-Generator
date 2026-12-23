@@ -18,6 +18,7 @@ const order = [
   'web/physiology.js',
   'src/ui-settings.js', 'web/settings.js',
   'src/ui-library.js', 'web/library.js',
+  'src/ui-history.js', 'web/history.js',
   'web/app.js',
 ];
 

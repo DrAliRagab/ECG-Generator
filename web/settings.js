@@ -15,7 +15,7 @@ const fieldNames = {
 export function setupSettings(panel) {
   const mode = panel.querySelector('#editorMode'), search = panel.querySelector('#settingSearch');
   const status = panel.querySelector('#settingStatus');
-  const groups = [...panel.querySelectorAll(':scope > details')].map((section,index) => {
+  const groups = [...panel.querySelectorAll(':scope > details:not(#changes)')].map((section,index) => {
     const summary = section.querySelector('summary'), name = summary.textContent;
     const help = document.createElement('p');
     help.className = 'settingHelp';
@@ -75,7 +75,7 @@ export function setupSettings(panel) {
     }
     if (e.key==='Enter') {
       e.preventDefault();
-      panel.querySelector('details:not([hidden]) > :not([hidden]):is(textarea,button), details:not([hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
+      panel.querySelector('details[open]:not(#changes,[hidden]) > :not([hidden]):is(textarea,button), details[open]:not(#changes,[hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
     }
   };
   filter();

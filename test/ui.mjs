@@ -3,6 +3,43 @@ import assert from 'node:assert/strict';
 import { editorLevel, editorModes, matchesSetting } from '../src/ui-settings.js';
 import { libraryPage, rememberPreset, localList, thumbnailPath } from '../src/ui-library.js';
 import { PRESETS, generateECG } from '../src/index.js';
+import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui-history.js';
+
+test('history snapshots are isolated, deduplicated, bounded and diverge on a new edit', () => {
+  const h = editorHistory();
+  assert.equal(h.move(-1),null);
+  const first = {value:1};
+  h.record(first); h.record(first);
+  first.value=2; h.record(first);
+  assert.equal(h.move(-1).value,1);
+  assert.equal(h.canUndo,false);
+  assert.equal(h.canRedo,true);
+  assert.equal(h.move(1).value,2);
+  h.move(-1); h.record({value:3});
+  assert.equal(h.canRedo,false);
+  for (let i=4;i<=60;i++) h.record({value:i});
+  assert.equal(h.move(-50).value,10);
+  assert.equal(h.canUndo,false);
+});
+
+test('individual resets preserve unrelated nested overrides and restore missing defaults', () => {
+  const base = {a:{b:2,c:3},list:[1],same:1,old:{x:4},flag:false};
+  const edit = {a:{b:5,c:3},list:[2],same:1,new:{y:4},flag:true};
+  assert.deepEqual(editedKeys(base,edit),['a.b','list','old.x','flag','new.y']);
+  const partial = resetKey(base,edit,'a.b');
+  assert.deepEqual(partial.a,base.a);
+  assert.equal(edit.a.b,5);
+  assert.deepEqual(editedKeys(base,edit).reduce((x,k)=>resetKey(base,x,k),edit),base);
+  assert.deepEqual(resetKey({a:{}},{a:{b:4}},'a.b'),{a:{}});
+  assert.deepEqual(editedKeys({a:1},{a:{y:2}}),['a']);
+});
+
+test('saved case names are trimmed and never silently replace an existing case', () => {
+  const items = saveCase([],'  Demo  ',{seed:5});
+  assert.deepEqual(items,[{name:'Demo',caseData:{seed:5}}]);
+  for (const name of [' ','a'.repeat(65),'DEMO']) assert.throws(()=>saveCase(items,name,{}));
+  assert.equal(saveCase(items,'Follow-up',{}).length,2);
+});
 
 test('catalogue pagination, filters, recent order and every actual preview', () => {
   const all = [];
