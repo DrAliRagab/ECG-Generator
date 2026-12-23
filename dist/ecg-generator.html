@@ -154,6 +154,34 @@
   .seg button[aria-checked=true] { background:var(--soft); }
   .seg button[aria-checked=true] .sw { box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
   .seg button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  [hidden] { display:none !important }
+  :focus-visible { outline:3px solid #247ad3; outline-offset:3px }
+  #panel .editorHeader { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:15px 0 8px; font-weight:650; font-size:15px }
+  #editorMode { width:auto; font-size:13px }
+  #settingSearch { padding:8px; background:var(--field); color:var(--ink); width:100%; font:inherit; border:1px solid var(--fieldline); border-radius:7px }
+  .settingHelp { margin:4px 0 10px; font-size:12px; line-height:1.55; color:var(--muted) }
+  #panel .row { grid-template-columns: minmax(88px,36%) minmax(0,1fr); margin:8px 0 }
+  #panel :is(input,select,.pair,.range,.triple) { min-width:0 }
+  #panel summary { padding:8px 0; text-transform:none; font-size:14px; letter-spacing:0 }
+  #panel summary::before { margin-right:3px }
+  #panel input { accent-color:var(--accent) }
+  #panel input[type=range] { margin:0 }
+  #panel .range output { font-variant-numeric:tabular-nums; text-align:right }
+  #panel .checks label { flex-wrap:wrap }
+  #panel .triple { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(60px,.65fr) }
+  #panel .pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #btnSeed { padding-inline:3px }
+  #editorClose { display:none }
+  @media(max-width:900px) {
+    #editorClose { display:inline-block }
+    #panel { width:min(100vw,390px); padding:10px 16px 64px; overscroll-behavior:contain }
+    #panel :is(button,select,input:not([type=checkbox]),summary,.checks label) { min-height:44px }
+    #panel :is(input,select,textarea) { font-size:16px }
+    #panel input[type=checkbox] { width:20px; height:20px }
+    #panel .row:has(.pair), #panel .triple { grid-template-columns:1fr 1fr }
+    #panel .row:has(.pair) > *, #panel .triple > :first-child { grid-column:1/-1 }
+  }
+  @media(prefers-reduced-motion:reduce) { *,*::before { transition:none !important } }
 </style>
 </head>
 <body>
@@ -166,13 +194,19 @@
 </header>
 <main>
 <div id="scrim" aria-hidden="true"></div>
-<aside id="panel">
+<aside id="panel" aria-label="ECG settings">
+  <div class="editorHeader"><label for="editorMode">Settings</label>
+    <select id="editorMode" aria-label="Settings level"><option>Basic</option><option>Intermediate</option><option>Advanced</option></select>
+    <button id="editorClose" type="button">Done</button>
+  </div>
   <div class="psearch">
     <input type="search" id="presetSearch" placeholder="Search presets… (e.g. LBBB, flutter, hyperkalaemia, MI)" autocomplete="off"
       role="combobox" aria-expanded="false" aria-controls="presetResults" aria-autocomplete="list" aria-label="Search presets">
     <ul id="presetResults" role="listbox" hidden></ul>
   </div>
   <div class="note" id="presetNote"></div>
+  <input type="search" id="settingSearch" aria-label="Search all settings" placeholder="Find a setting at any level…" autocomplete="off">
+  <div class="note" id="settingStatus" role="status"></div>
   <div class="warn" id="segWarn">This preset is built from time segments (e.g. sinus → VT). The controls below edit the base rhythm; segment changes are in the JSON tab.</div>
 
   <details><summary>Display</summary>
@@ -7124,7 +7158,124 @@ function artefactTool(ctx) {
     'Choose a fault and its electrode together. Times apply to contact and movement only. Gain and baseline changes precede clipping and filtering. Try high-pass 2 Hz to see ST distortion. Compare up to 10 seconds with the same rhythm without noise or recording effects. Apply always uses the recorded signal.');
 }
 
+// ---- src/ui-settings.js
+// Search spans all levels. A mode only changes which controls are visible.
+const editorModes = ['Basic','Intermediate','Advanced'];
+function matchesSetting(text, query) {
+  const normalized = text.toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every(term=>normalized.includes(term));
+}
+
+function editorLevel(group, key) {
+  if (['layout','leads','duration','speed','theme','noise','rhythm.atrial.mechanism','rhythm.atrial.rate',
+    'rhythm.av.block','rhythm.av.pr','rhythm.ventricular.mechanism','rhythm.ventricular.rate'].includes(key)) return 0;
+  if (['json','rhythm.atrial.pAxis','rhythm.atrial.fibAmplitude','rhythm.ventricular.retrogradeP',
+    'rhythm.pacing.captureFailure','rhythm.pacing.senseFailure','rhythm.pacing.bipolar','heart.qrs.rotation',
+    'heart.t.amplitude','heart.conditions.digoxin','heart.conditions.dextrocardia'].includes(key)) return 2;
+  return group === 'JSON spec (advanced)' ? 2 : 1;
+}
+
+const editorHelp = {
+  'Display':'Speed sets the horizontal scale (mm/s). Gain sets the vertical scale (mm/mV). Keep the seed fixed to compare edits on the same simulated case.',
+  'Atria & sinus node':'Atrial rate controls sinus and ectopic firing. For atrial fibrillation use AF ventricular rate under AV conduction. For flutter use Flutter rate.',
+  'AV conduction':'PR is the time from the start of P to the start of QRS. Block can delay conduction or prevent an impulse reaching the ventricles. Escape settings control the backup pacemaker.',
+  'Ventricular rhythm':'Override starts an independent ventricular or junctional rhythm. Its rate and focus control the timing and origin of those beats.',
+  'Ectopic beats':'PVCs originate in the ventricles. PACs and PJCs arise earlier in the conduction system. Coupling up to 2 is a fraction of the cycle; larger values are milliseconds.',
+  'Pacemaker':'AAI paces the atria, VVI the ventricles and DDD both chambers. Capture failure prevents activation. Undersensing lets the device miss intrinsic beats. Probabilities run from 0 to 1.',
+  'QRS & conduction':'Axis sets the direction of activation. Bundle branch block can widen the QRS beyond the selected width. WPW adds early activation via an accessory pathway.',
+  'Chamber enlargement':'Adjust ventricular forces and atrial shape. Strain adds repolarisation changes. Paediatric profiles use RV force to model development.',
+  'Ischaemia / infarction':'Add one or more territories. Stage changes the QRS, ST segment and T wave. Size controls the strength of the effect.',
+  'Repolarisation, electrolytes, drugs':'QTc is corrected for heart rate. The formula converts between QTc and QT. Potassium, calcium and drugs can alter the waveform and intervals.',
+  'Anatomy & recording':'Dextrocardia mirrors the heart. Lead reversal exchanges electrodes. Open Artefacts for loose contacts, motion and filters.',
+  'JSON spec (advanced)':'Edit the full specification, including segments. Apply JSON to validate and regenerate. Copy preserves the specification for reuse.',
+};
+
+// ---- web/settings.js
+
+
+const fieldNames = {
+  speed:'Paper speed (mm/s)', gain:'Gain (mm/mV)', leads:'Rhythm leads', pauseProb:'Pause probability',
+  pauseDur:'Pause duration (seconds)', escapeType:'Escape mechanism', escapeRate:'Escape rate (bpm)',
+  pvcPattern:'PVC pattern', pvcFocus:'PVC focus', pvcProb:'PVC probability', pvcInterp:'Interpolated PVCs',
+  pvcCoupling:'PVC coupling', pacPattern:'PAC or PJC pattern', pacType:'Premature beat type',
+  pacProb:'PAC or PJC probability', pacAberrant:'PAC aberrant conduction', pacCoupling:'PAC or PJC coupling',
+  'rhythm.atrial.mechanism':'Atrial mechanism', 'rhythm.atrial.rate':'Atrial rate (bpm)',
+  'rhythm.ventricular.rate':'Ventricular rate (bpm)', 'rhythm.ventricular.mechanism':'Ventricular rhythm override',
+  'rhythm.pacing.mode':'Pacing mode', 'rhythm.pacing.rate':'Pacing rate (bpm)', 'rhythm.pacing.avDelay':'Pacing AV delay (ms)',
+  'rhythm.av.afRate':'AF ventricular rate (bpm)', json:'ECG specification (JSON)',
+};
+
+function setupSettings(panel) {
+  const mode = panel.querySelector('#editorMode'), search = panel.querySelector('#settingSearch');
+  const status = panel.querySelector('#settingStatus');
+  const groups = [...panel.querySelectorAll(':scope > details')].map((section,index) => {
+    const summary = section.querySelector('summary'), name = summary.textContent;
+    const help = document.createElement('p');
+    help.className = 'settingHelp';
+    help.id = 'hint-'+index;
+    help.textContent = editorHelp[name];
+    summary.after(help);
+    const rows = [...section.children].filter(row=>row!==summary && row!==help).map((row,i) => {
+      const fields = row.matches('textarea') ? [row] : [...row.querySelectorAll('input,select')];
+      const terms = [name,row.querySelector('label')?.textContent || '',row.id];
+      let key = row.id;
+      fields.forEach((el,j) => {
+        const id = el.dataset.path || el.dataset.ui || el.id;
+        el.id ||= `field-${index}-${i}-${j}`;
+        if (j===0) key = id;
+        const label = el.closest('label') || row.querySelector('label');
+        if (label && !el.closest('label') && !j) label.htmlFor = el.id;
+        const title = fieldNames[id] || el.title || label.textContent.trim();
+        if (fieldNames[id] || !el.labels.length) el.setAttribute('aria-label',title);
+        el.setAttribute('aria-describedby',help.id);
+        terms.push(id,title,el.title,el.tagName==='SELECT' ? [...el.options].map(o=>o.text).join(' ') : '');
+      });
+      if (row.id==='infarcts' || row.id==='btnAddMI') terms.push('territory territory size stage STEMI infarct');
+      if (row.classList.contains('note')) terms.push(row.textContent);
+      return {row,level:editorLevel(name,key),text:terms.join(' ')};
+    });
+    return { section, rows, help, open:section.open };
+  });
+  try { mode.value = localStorage.getItem('ecg.editorMode') || 'Basic'; } catch {}
+  if (!editorModes.includes(mode.value)) mode.value='Basic';
+  let searching = false;
+  function filter() {
+    const q = search.value.trim();
+    let count = 0;
+    for (const group of groups) {
+      const {section,rows} = group;
+      if (!searching) group.open = section.open;
+      let found = false;
+      for (const {row,text,level} of rows) {
+        row.hidden = q ? !matchesSetting(text,q) : level > mode.selectedIndex;
+        if (!row.hidden) found = true;
+      }
+      section.hidden = !found;
+      if (found) count++;
+      section.open = q ? found : group.open;
+    }
+    status.textContent = q ? (count ? `${count} matching section${count===1?'':'s'} · all levels` : 'No settings found. Try “rate” or “QT”.') : '';
+    searching = !!q;
+  }
+  mode.onchange = () => {
+    search.value = ''; filter();
+    try { localStorage.setItem('ecg.editorMode',mode.value); } catch {}
+  };
+  search.oninput = filter;
+  search.onkeydown = e => {
+    if (e.key === 'Escape' && search.value) {
+      e.preventDefault(); e.stopPropagation(); search.value = ''; filter();
+    }
+    if (e.key==='Enter') {
+      e.preventDefault();
+      panel.querySelector('details:not([hidden]) > :not([hidden]):is(textarea,button), details:not([hidden]) > :not([hidden]) :is(select,input,button)')?.focus();
+    }
+  };
+  filter();
+}
+
 // ---- web/app.js
+
 
 
 
@@ -7257,7 +7408,7 @@ function scorePreset(e, terms) {
 function searchPresets(q) {
   const raw = psNorm(q).trim().split(/\s+/).filter(Boolean);
   if (!raw.length) return [];
-  const terms = raw.map((w) => ({ word: w, alts: PS_ALIASES[w] ? PS_ALIASES[w].split('|') : [] }));
+  const terms = raw.map((w) => ({ word: w, alts: Object.hasOwn(PS_ALIASES,w) ? PS_ALIASES[w].split('|') : [] }));
   return searchIndex
     .map((e) => ({ p: e.p, s: scorePreset(e, terms) }))
     .filter((r) => r.s > 0)
@@ -7277,7 +7428,7 @@ function setupPresetSearch() {
   buildSearchIndex();
   const input = $('#presetSearch'), list = $('#presetResults');
   let results = [], active = -1;
-  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
   const render = (reset) => {
     const q = input.value;
     results = searchPresets(q);
@@ -7374,6 +7525,7 @@ function setupPanelToggle() {
   try { saved = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
   setPanelCollapsed(isPhone() || saved, false);
   $('#scrim').onclick = () => setPanelCollapsed(true, false);
+  $('#editorClose').onclick = () => setPanelCollapsed(true,false);
   $('#btnPanel').onclick = () => setPanelCollapsed(!$('main').classList.contains('collapsed'));
   // "[" toggles the panel from anywhere (unless typing in a field)
   document.addEventListener('keydown', (e) => {
@@ -7406,6 +7558,10 @@ function renderInfarcts() {
     row.innerHTML = `<select data-k="territory">${Object.keys(TERRITORIES).map((t) => `<option ${t === mi.territory ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select data-k="stage">${STAGES.map(([v, l]) => `<option value="${v}" ${v === (mi.stage || 'acute') ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <div style="display:flex;gap:4px"><input data-k="size" type="number" step="0.1" min="0.2" max="2" value="${mi.size ?? 1}" title="size"><button type="button" data-k="del" title="remove">×</button></div>`;
+    for (const field of row.querySelectorAll('[data-k]')) {
+      const key = field.dataset.k;
+      field.setAttribute('aria-label',key==='del' ? `Remove infarct ${i+1}` : `Infarct ${i+1} ${key}`);
+    }
     row.addEventListener('change', (e) => {
       const k = e.target.dataset.k;
       if (!k || k === 'del') return;
@@ -7796,6 +7952,7 @@ function init() {
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
+  setupSettings($('#panel'));
   $('#panel').addEventListener('input', (event) => {
     if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {
       invalidate('Updating ECG…');

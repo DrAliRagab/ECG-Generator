@@ -84,6 +84,27 @@ function checkApp(presets) {
     el(selector).value = value;
     el(selector).dispatchEvent(new Event(event, { bubbles: true }));
   };
+  const press = (target,key,opts={}) => target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...opts}));
+  const named = field => field.getAttribute('aria-label') || [...field.labels].some(l=>l.textContent.trim());
+  const beforeSettings = el('#json').value;
+  check(el('#editorMode').value==='Basic' && el('#json').closest('details').hidden,'basic mode');
+  change('#editorMode','Intermediate');
+  check(!el('#btnAddMI').closest('details').hidden && el('#json').closest('details').hidden,'intermediate');
+  if (el('main').classList.contains('collapsed')) el('#btnPanel').click();
+  change('#settingSearch','QT formula','input');
+  press(el('#settingSearch'),'Enter');
+  check(document.activeElement.dataset.path==='heart.qt.formula','keyboard setting lookup');
+  change('#settingSearch','json','input');
+  check(el('#json').closest('details').open && !el('#json').hidden,'cross-mode search');
+  press(el('#settingSearch'),'Escape');
+  check(el('#json').closest('details').hidden && el('#json').value===beforeSettings,'clear search restores mode');
+  change('#editorMode','Advanced');
+  check(localStorage.getItem('ecg.editorMode')==='Advanced','mode saved');
+  select('stemi-inferior');
+  const fields = [...document.querySelectorAll('#panel :is(input,select,textarea)')];
+  check(fields.length>=80 && fields.every(named) && el('#infarcts select'),'all settings named');
+  check([...document.querySelectorAll('.settingHelp')].every(h=>h.textContent.length>30),'section guidance');
+  select('normal');
   const point = (svg, type, x, y) => {
     const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
     svg.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y }));

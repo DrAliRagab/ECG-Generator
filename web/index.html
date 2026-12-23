@@ -154,6 +154,34 @@
   .seg button[aria-checked=true] { background:var(--soft); }
   .seg button[aria-checked=true] .sw { box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
   .seg button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  [hidden] { display:none !important }
+  :focus-visible { outline:3px solid #247ad3; outline-offset:3px }
+  #panel .editorHeader { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:15px 0 8px; font-weight:650; font-size:15px }
+  #editorMode { width:auto; font-size:13px }
+  #settingSearch { padding:8px; background:var(--field); color:var(--ink); width:100%; font:inherit; border:1px solid var(--fieldline); border-radius:7px }
+  .settingHelp { margin:4px 0 10px; font-size:12px; line-height:1.55; color:var(--muted) }
+  #panel .row { grid-template-columns: minmax(88px,36%) minmax(0,1fr); margin:8px 0 }
+  #panel :is(input,select,.pair,.range,.triple) { min-width:0 }
+  #panel summary { padding:8px 0; text-transform:none; font-size:14px; letter-spacing:0 }
+  #panel summary::before { margin-right:3px }
+  #panel input { accent-color:var(--accent) }
+  #panel input[type=range] { margin:0 }
+  #panel .range output { font-variant-numeric:tabular-nums; text-align:right }
+  #panel .checks label { flex-wrap:wrap }
+  #panel .triple { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(60px,.65fr) }
+  #panel .pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #btnSeed { padding-inline:3px }
+  #editorClose { display:none }
+  @media(max-width:900px) {
+    #editorClose { display:inline-block }
+    #panel { width:min(100vw,390px); padding:10px 16px 64px; overscroll-behavior:contain }
+    #panel :is(button,select,input:not([type=checkbox]),summary,.checks label) { min-height:44px }
+    #panel :is(input,select,textarea) { font-size:16px }
+    #panel input[type=checkbox] { width:20px; height:20px }
+    #panel .row:has(.pair), #panel .triple { grid-template-columns:1fr 1fr }
+    #panel .row:has(.pair) > *, #panel .triple > :first-child { grid-column:1/-1 }
+  }
+  @media(prefers-reduced-motion:reduce) { *,*::before { transition:none !important } }
 </style>
 </head>
 <body>
@@ -166,13 +194,19 @@
 </header>
 <main>
 <div id="scrim" aria-hidden="true"></div>
-<aside id="panel">
+<aside id="panel" aria-label="ECG settings">
+  <div class="editorHeader"><label for="editorMode">Settings</label>
+    <select id="editorMode" aria-label="Settings level"><option>Basic</option><option>Intermediate</option><option>Advanced</option></select>
+    <button id="editorClose" type="button">Done</button>
+  </div>
   <div class="psearch">
     <input type="search" id="presetSearch" placeholder="Search presets… (e.g. LBBB, flutter, hyperkalaemia, MI)" autocomplete="off"
       role="combobox" aria-expanded="false" aria-controls="presetResults" aria-autocomplete="list" aria-label="Search presets">
     <ul id="presetResults" role="listbox" hidden></ul>
   </div>
   <div class="note" id="presetNote"></div>
+  <input type="search" id="settingSearch" aria-label="Search all settings" placeholder="Find a setting at any level…" autocomplete="off">
+  <div class="note" id="settingStatus" role="status"></div>
   <div class="warn" id="segWarn">This preset is built from time segments (e.g. sinus → VT). The controls below edit the base rhythm; segment changes are in the JSON tab.</div>
 
   <details><summary>Display</summary>

@@ -11,6 +11,7 @@ import { compareTool } from './compare.js';
 import { vectorTool } from './vector.js';
 import { physiologyTool, artefactTool } from './physiology.js';
 import { profileInput } from '../src/phys-profile.js';
+import { setupSettings } from './settings.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -132,7 +133,7 @@ function scorePreset(e, terms) {
 function searchPresets(q) {
   const raw = psNorm(q).trim().split(/\s+/).filter(Boolean);
   if (!raw.length) return [];
-  const terms = raw.map((w) => ({ word: w, alts: PS_ALIASES[w] ? PS_ALIASES[w].split('|') : [] }));
+  const terms = raw.map((w) => ({ word: w, alts: Object.hasOwn(PS_ALIASES,w) ? PS_ALIASES[w].split('|') : [] }));
   return searchIndex
     .map((e) => ({ p: e.p, s: scorePreset(e, terms) }))
     .filter((r) => r.s > 0)
@@ -152,7 +153,7 @@ function setupPresetSearch() {
   buildSearchIndex();
   const input = $('#presetSearch'), list = $('#presetResults');
   let results = [], active = -1;
-  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
   const render = (reset) => {
     const q = input.value;
     results = searchPresets(q);
@@ -249,6 +250,7 @@ function setupPanelToggle() {
   try { saved = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
   setPanelCollapsed(isPhone() || saved, false);
   $('#scrim').onclick = () => setPanelCollapsed(true, false);
+  $('#editorClose').onclick = () => setPanelCollapsed(true,false);
   $('#btnPanel').onclick = () => setPanelCollapsed(!$('main').classList.contains('collapsed'));
   // "[" toggles the panel from anywhere (unless typing in a field)
   document.addEventListener('keydown', (e) => {
@@ -281,6 +283,10 @@ function renderInfarcts() {
     row.innerHTML = `<select data-k="territory">${Object.keys(TERRITORIES).map((t) => `<option ${t === mi.territory ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select data-k="stage">${STAGES.map(([v, l]) => `<option value="${v}" ${v === (mi.stage || 'acute') ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <div style="display:flex;gap:4px"><input data-k="size" type="number" step="0.1" min="0.2" max="2" value="${mi.size ?? 1}" title="size"><button type="button" data-k="del" title="remove">×</button></div>`;
+    for (const field of row.querySelectorAll('[data-k]')) {
+      const key = field.dataset.k;
+      field.setAttribute('aria-label',key==='del' ? `Remove infarct ${i+1}` : `Infarct ${i+1} ${key}`);
+    }
     row.addEventListener('change', (e) => {
       const k = e.target.dataset.k;
       if (!k || k === 'del') return;
@@ -671,6 +677,7 @@ function init() {
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
+  setupSettings($('#panel'));
   $('#panel').addEventListener('input', (event) => {
     if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {
       invalidate('Updating ECG…');

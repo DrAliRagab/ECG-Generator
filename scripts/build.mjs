@@ -16,6 +16,7 @@ const order = [
   'src/training-compare.js', 'web/compare.js',
   'src/phys-vector.js', 'web/vector.js',
   'web/physiology.js',
+  'src/ui-settings.js', 'web/settings.js',
   'web/app.js',
 ];
 
