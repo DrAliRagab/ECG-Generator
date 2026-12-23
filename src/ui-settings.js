@@ -7,7 +7,7 @@ export function matchesSetting(text, query) {
 
 export function editorLevel(group, key) {
   if (['layout','leads','duration','speed','theme','noise','rhythm.atrial.mechanism','rhythm.atrial.rate',
-    'rhythm.av.block','rhythm.av.pr','rhythm.ventricular.mechanism','rhythm.ventricular.rate'].includes(key)) return 0;
+    'rhythm.atrial.flutterRate','rhythm.av.afRate','rhythm.av.block','rhythm.av.pr','rhythm.ventricular.mechanism','rhythm.ventricular.rate'].includes(key)) return 0;
   if (['json','rhythm.atrial.pAxis','rhythm.atrial.fibAmplitude','rhythm.ventricular.retrogradeP',
     'rhythm.pacing.captureFailure','rhythm.pacing.senseFailure','rhythm.pacing.bipolar','heart.qrs.rotation',
     'heart.t.amplitude','heart.conditions.digoxin','heart.conditions.dextrocardia'].includes(key)) return 2;

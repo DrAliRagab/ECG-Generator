@@ -4,6 +4,34 @@ import { editorLevel, editorModes, matchesSetting } from '../src/ui-settings.js'
 import { libraryPage, rememberPreset, localList, thumbnailPath } from '../src/ui-library.js';
 import { PRESETS, generateECG } from '../src/index.js';
 import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui-history.js';
+import { settingWarnings } from '../src/ui-warnings.js';
+
+test('settings guidance covers opposing conditions and inactive pacing without mutating the case', () => {
+  const ecg = generateECG({seed:5,heart:{
+    conduction:{rbbb:true,lbbb:true,lafb:true,lpfb:true,wpw:false},
+    conditions:{hyperkalemia:1,hypokalemia:1,hypercalcemia:1,hypocalcemia:1}},
+    rhythm:{pacing:{senseFailure:.5,captureFailure:.4},av:{block:'first'}},
+    physiology:{preExciteEvery:3,blockRate:80,trackingLimit:120,pacingSite:'RVOT'}});
+  const before = JSON.stringify([ecg.spec,ecg.sim]);
+  const warnings = settingWarnings(ecg);
+  assert.equal(warnings.length,11);
+  for (const term of ['RBBB','LAFB','potassium','calcium','200 ms','Undersensing','Capture failure','ceiling','site','threshold','WPW']) {
+    assert.ok(warnings.some(w=>w.includes(term)),term);
+  }
+  assert.equal(JSON.stringify([ecg.spec,ecg.sim]),before);
+  const resolved = generateECG({physiology:{preExciteEvery:2,blockRate:90,trackingLimit:120,pacingSite:'RVOT'},
+    rhythm:{pacing:{mode:'DDD',senseFailure:.2,captureFailure:.2}}});
+  assert.deepEqual(settingWarnings(resolved),[]);
+  assert.deepEqual(settingWarnings(generateECG({physiology:{age:'neonatal'},rhythm:{av:{block:'first'}}})),[]);
+  assert.match(settingWarnings(generateECG({physiology:{preExciteEvery:2},rhythm:{atrial:{mechanism:'flutter'}}}))[0],/flutter/);
+});
+
+test('warnings use visible segments with inherited settings and respect explicit overrides', () => {
+  const ecg = generateECG({duration:4,rhythm:{av:{block:'complete'},pacing:{mode:'AAI'}},
+    segments:[{duration:2,rhythm:{pacing:{mode:'DDD'}}},{duration:3},{duration:1}]});
+  assert.equal(settingWarnings(ecg).length,1);
+  assert.match(settingWarnings(ecg)[0],/^Segment 2: Complete AV block/);
+});
 
 test('history snapshots are isolated, deduplicated, bounded and diverge on a new edit', () => {
   const h = editorHistory();
@@ -46,7 +74,9 @@ test('catalogue pagination, filters, recent order and every actual preview', () 
   for (let i=0;i<Math.ceil(PRESETS.length/12);i++) all.push(...libraryPage(PRESETS,null,'',i).entries);
   assert.deepEqual(all,PRESETS);
   for (const p of all) {
-    const path = thumbnailPath(generateECG({...p.spec,fs:250,seed:7,duration:4}).leads.II);
+    const recording = generateECG({...p.spec,fs:250,seed:7,duration:4});
+    assert.deepEqual(settingWarnings(recording),[],p.id);
+    const path = thumbnailPath(recording.leads.II);
     assert.match(path,/^M0 \d+.*L239 \d+/);
     assert.doesNotMatch(path,/NaN|Infinity/);
   }

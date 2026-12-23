@@ -15,7 +15,7 @@ const order = [
   'src/training-explain.js', 'web/explain.js',
   'src/training-compare.js', 'web/compare.js',
   'src/phys-vector.js', 'web/vector.js',
-  'web/physiology.js',
+  'src/ui-warnings.js', 'web/physiology.js',
   'src/ui-settings.js', 'web/settings.js',
   'src/ui-library.js', 'web/library.js',
   'src/ui-history.js', 'web/history.js',

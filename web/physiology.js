@@ -2,6 +2,7 @@ import { generateECG, buildReport, LEADS } from '../src/index.js';
 import { recordingFields } from '../src/phys-recording.js';
 import { physiologyFields, ageProfiles } from '../src/phys-profile.js';
 import { toolPaper, toolText } from './tools.js';
+import { settingWarnings } from '../src/ui-warnings.js';
 
 // Shared preview workflow: never replace the main tracing before explicit Apply.
 export function settingsTool({root,ecg,applySpec}, group, fields, help) {
@@ -88,6 +89,7 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
             return `<tr><td>${b.t.toFixed(3)}</td><td>${toolText(flags.join(' · '))}</td><td>${Math.round(1000*b.rr)}</td><td>${b.pr ? Math.round(b.pr) : '—'}</td><td>${Math.round(b.qrsDuration)}</td><td>${merged ? '—' : Math.round(b.qt)}</td></tr>`;
           }).join('')}</table>`);
       }
+      for (const warning of settingWarnings(result)) get('settingsStatus').textContent += ` · ${warning}`;
       get('applySettings').disabled = false;
     } catch (error) { get('settingsStatus').textContent = error.message; }
   }

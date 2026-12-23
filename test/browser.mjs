@@ -52,6 +52,7 @@ function checkApp(presets) {
   for (const { id, name, display } of presets) {
     select(id);
     check(title() === name, id + ' title');
+    check(el('.view .settingWarnings').hidden,id+' unexpected warning');
     const expected = { speed: 25, gain: 10, layout: '3x4', rowDuration: 10, ...display };
     for (const field of ['speed', 'gain', 'layout', 'rowDuration']) {
       check(el(`[data-ui=${field}]`).value === String(expected[field]), id + ' ' + field);
@@ -154,6 +155,27 @@ function checkApp(presets) {
   el('#removeCase').click();
   check(el('#restoreCase').disabled,'delete saved case');
   el('#closeCases').click();
+  select('normal');
+  const warningBox = el('.view .settingWarnings');
+  change('[data-path="rhythm.av.block"]','first');
+  el('#btnGen').click();
+  check(!warningBox.hidden && warningBox.textContent.includes('200 ms'),'first-degree PR guidance');
+  exportsEnabled(true);
+  el('#undo').click();
+  check(warningBox.hidden,'undo clears warnings');
+  apply(JSON.stringify({duration:5,segments:[{duration:2},{duration:3,heart:{conduction:{lbbb:true,rbbb:true}}}]}));
+  check(warningBox.textContent.includes('Segment 2: RBBB'),'segment guidance');
+  el('#openCases').click();
+  change('#caseName','Both blocks');
+  el('#saveCase').click();
+  el('#closeCases').click();
+  select('normal');
+  el('#openCases').click();
+  el('#restoreCase').click();
+  check(!warningBox.hidden && warningBox.textContent.includes('RBBB'),'restore guidance');
+  apply('{');
+  check(warningBox.hidden && el('#editorError').textContent.startsWith('Error:'),'validation supersedes guidance');
+  exportsEnabled(false);
   select('normal');
   const point = (svg, type, x, y) => {
     const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());

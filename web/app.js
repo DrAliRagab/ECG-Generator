@@ -15,6 +15,7 @@ import { setupSettings } from './settings.js';
 import { setupLibrary } from './library.js';
 import { setupHistory } from './history.js';
 import { setupWorkspace } from './workspace.js';
+import { settingWarnings } from '../src/ui-warnings.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -467,7 +468,19 @@ function setExports(enabled) {
   else link.removeAttribute('href');
 }
 
+function showWarnings(messages) {
+  for (const box of $$('.settingWarnings')) {
+    box.hidden = !messages.length;
+    box.replaceChildren(...messages.map(text=>{
+      const item = document.createElement('li');
+      item.textContent = text;
+      return item;
+    }));
+  }
+}
+
 function invalidate(message) {
+  showWarnings([]);
   state.history.pending();
   clearTimeout(state.timer);
   state.lastEcg = null;
@@ -476,6 +489,7 @@ function invalidate(message) {
   $('#about').hidden = true;
   $('#inspector').hidden = true;
   $('#meta').textContent = message;
+  $('#editorError').textContent = message.startsWith('Error:') ? message : '';
 }
 
 function generate() {
@@ -493,6 +507,8 @@ function generate() {
     showAbout(ecg);
     setExports(true);
     $('#meta').textContent = '';
+    $('#editorError').textContent = '';
+    showWarnings(settingWarnings(ecg));
     state.updateWorkspace(ecg,displayOpts());
   } catch (err) {
     invalidate('Error: ' + err.message);
