@@ -268,6 +268,12 @@ function checkApp(presets) {
   check(el('#printKey') && !el('#toolBody bad') && el('#toolBody h3').textContent.includes('0/1'), 'exam grading');
   el('#printKey').click();
   check(saved['answer-key.html'].includes('Sinus rhythm') && !saved['answer-key.html'].includes('<bad>'), 'separate key');
+  el('#printQuestions').click();
+  check(saved['exam.html']===exam,'grading leaked feedback into the printable questions');
+  const blind=new DOMParser().parseFromString(exam,'text/html');
+  check(blind.querySelector('article svg').innerHTML===quizTrace &&
+    !blind.querySelector('script,template,[hidden],svg desc,svg metadata,[data-answer],a[href]') &&
+    !/seed |presetId|answer-key|LITFL|QTc \d+|[0-9]+ bpm/i.test(exam),'hidden quiz metadata or tracing mismatch');
   el('#retryQuiz').click();
   check(el('#toolBody svg').innerHTML === quizTrace, 'retry exact case');
   el('#closeTool').click();
