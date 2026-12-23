@@ -3,7 +3,7 @@
 
 import { makeRng } from './math.js';
 import { buildProjection, applyLeadReversal } from './leads.js';
-import { buildP, buildQRST } from './morphology.js';
+import { buildP, buildQRST, FOCI } from './morphology.js';
 import { measure } from '../measurements/intervals.js';
 import { modelLandmarks } from '../measurements/landmarks.js';
 import { simulate } from './rhythm.js';
@@ -33,7 +33,9 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
     for (const [index, rule] of seg.rhythm.ectopy.entries()) {
       if (rule.type !== 'PVC' || rule.ensure === false || rule.probability === 0 ||
           !Array.isArray(rule.focus) || new Set(rule.focus).size < 2) continue;
-      const events = sim.ventricular.filter((v) => v.seg === seg.index && v.ectopyIndex === index && v.t >= 0 && v.t < duration);
+      // Include the baseline and the full complex, even at the paper edges.
+      const events = sim.ventricular.filter((v) => v.seg === seg.index && v.ectopyIndex === index &&
+        v.t >= .02 && v.t + (FOCI[v.focus]?.width ?? v.focus.width ?? 150)/1000 <= duration);
       if (new Set(events.map((v) => v.focus)).size < 2) missing.add(seg.index);
     }
   }

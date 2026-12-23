@@ -111,7 +111,7 @@ export function validateRhythmParameters(r,path) {
   if (r.ventricular) ranges(path+'.ventricular',r.ventricular,{vfAmplitude:[0,20]});
   if (r.pacing) {
     ranges(path+'.pacing',r.pacing,{spikeAmplitude:[0,100]});
-    flags(path+'.pacing',r.pacing,['bipolar']);
+    flags(path+'.pacing',r.pacing,['bipolar','ensureCaptureFailure']);
   }
   for (const x of r.ectopy ?? []) {
     const p = path+'.ectopy';

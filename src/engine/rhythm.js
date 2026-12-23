@@ -60,6 +60,7 @@ export const DEFAULT_RHYTHM = {
     rate: 60,
     avDelay: 170,
     captureFailure: 0,
+    ensureCaptureFailure: false,
     senseFailure: 0,
     spikeAmplitude: 1.2,
     bipolar: false,
@@ -179,6 +180,13 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
     }
     return clamp(rr, 0.22, 4);
   };
+
+  function captures(pm,t,seg) {
+    const missed = rng() < pm.captureFailure ||
+      (pm.ensureCaptureFailure && pm.captureFailure>0 && mustShow(pm,t,seg));
+    if (missed && t>=0 && t<duration) st.shown.add(pm);
+    return !missed;
+  }
 
   // ------------------------------------------------------------------ atrial depolarisation
   function atrialDepol(t, kind, extra = {}) {
@@ -436,7 +444,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
           if (t + coupling + i * runRR >= 0) planned.add(focus);
         }
         pendingV.push({
-          rule, segment: seg.index,
+          rule, segment: seg.index, seriesStart: t + coupling,
           t: t + coupling + i * runRR,
           kind: rule.type === 'PJC' ? 'junctional' : 'ventricular',
           focus,
@@ -549,7 +557,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
         const due = pm.mode === 'AOO' ? st.aPaceNext : Math.max(sensedA + interval, st.aPaceNext);
         if (t >= due) {
           spikes.push({ t, chamber: 'A', seg: seg.index });
-          if (rng() >= pm.captureFailure) {
+          if (captures(pm,t,seg)) {
             const ok = atrialDepol(t + 0.002, 'paced');
             if (!ok) st.lastA = t;
           } else st.lastA = t;
@@ -562,7 +570,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
         const due = pm.mode === 'VOO' ? st.vPaceNext : Math.max(sensed + interval, st.vPaceNext);
         if (t >= due) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
-          if (rng() >= pm.captureFailure) ventDepol(t + 0.002, 'paced', { focus: pacedFocus });
+          if (captures(pm,t,seg)) ventDepol(t + 0.002, 'paced', { focus: pacedFocus });
           st.vPaceNext = t + interval;
           if (pm.mode === 'VVI') st.lastVsensed = t;
         }
@@ -574,7 +582,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
           st.lastDDDSpike = t;
           // Failed capture leaves the slower intrinsic impulse intact.
-          if (rng() >= pm.captureFailure && ventDepol(t + 0.002, 'paced', { focus: pacedFocus })) {
+          if (captures(pm,t,seg) && ventDepol(t + 0.002, 'paced', { focus: pacedFocus })) {
             for (let i = pendingV.length - 1; i >= 0; i--) {
               if (pendingV[i].kind !== 'conducted') continue;
               if (pendingV[i].atrialRef) pendingV[i].atrialRef.conducted = false;
@@ -668,7 +676,8 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
           st.fociSeen.set(p.rule, seen);
           const multi = requireMultiple.has(seg.index) && p.rule.type === 'PVC' &&
             Array.isArray(p.rule.focus) && new Set(p.rule.focus).size > 1;
-          if (!multi || seen.size >= 2) st.shown.add(p.rule);
+          // The tail of a warm-up run or couplet cannot demonstrate the series.
+          if (p.seriesStart>=0 && (!multi || seen.size >= 2)) st.shown.add(p.rule);
         }
         // an impulse that reaches refractory ventricles did not conduct: keep it out of the PR statistics
         if (!done && p.atrialRef) p.atrialRef.conducted = false;

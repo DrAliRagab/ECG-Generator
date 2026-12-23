@@ -150,7 +150,7 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
                    "interpolated": false, "aberrancy": "auto", "runLength": 5, "runRate": 160, "ensure": true } ],
     "ventricular": { "mechanism": "none|vt|polymorphic-vt|torsades|bidirectional|aivr|junctional|vf|ventricular-flutter|asystole",
                      "rate": 170, "focus": "LV-apex", "retrogradeP": "none|before|buried|after", "vfAmplitude": 0.5 },
-    "pacing":  { "mode": "none|AAI|VVI|DDD|AOO|VOO", "rate": 60, "avDelay": 170, "captureFailure": 0, "senseFailure": 0, "bipolar": false }
+    "pacing":  { "mode": "none|AAI|VVI|DDD|AOO|VOO", "rate": 60, "avDelay": 170, "captureFailure": 0, "ensureCaptureFailure": false, "senseFailure": 0, "bipolar": false }
   },
   "segments": [ { "duration": 5, "rhythm": {...}, "heart": {...} }, { "duration": 5, "rhythm": { "ventricular": { "mechanism": "vf" } } } ],
   "noise": { "baseline": 0.03, "muscle": 0.004, "powerline": 0, "powerlineFreq": 50, "motion": 0 },   // or false
@@ -161,6 +161,8 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
 ```
 
 Ectopy timing: `coupling` ≤ 2 is a fraction of the basic cycle (sinus or paced cycle length) and never falls inside the preceding T wave; a value > 2 is milliseconds and is taken literally (use it for R-on-T). The simulator tries to show random ectopy and sinus pauses by the middle of each segment. For PVCs with multiple listed foci it targets at least two distinct visible origins. Very short strips, refractoriness and competing rhythms can prevent this. The findings list observed PVC origins. Set `"ensure": false` on the rule (or on `pause`) for purely random behaviour.
+
+The capture-failure preset sets `rhythm.pacing.ensureCaptureFailure` to `true`. With a positive `captureFailure`, the simulator forces one missed capture if a pacing stimulus falls in the middle of the segment and none has failed yet. This requires a stimulus in the window. The default for custom pacing is `false`, preserving the requested probability alone.
 
 Ventricular foci (for PVCs, VT and escape): `RVOT`, `RV-apex`, `RV-free-wall`, `LVOT`, `LV-apex`, `LV-lateral`, `LV-posterior-fascicle`, `LV-anterior-fascicle`, `septal`, `biventricular`, or a custom `{ "axis": deg, "anterior": deg, "width": ms }`.
 

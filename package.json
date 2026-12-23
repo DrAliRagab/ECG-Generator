@@ -53,6 +53,7 @@
     "build:site": "node scripts/build.mjs && node scripts/build-site.mjs",
     "test": "node test/verify.mjs && node --test test/regression.mjs test/training.mjs test/physiology.mjs test/ui.mjs test/architecture.mjs test/visual.mjs test/acceptance.mjs",
     "test:acceptance": "node --test test/acceptance.mjs",
+    "test:seeds": "node test/seeds.mjs",
     "test:visual": "node --test test/visual.mjs",
     "test:ui": "node --test --experimental-test-coverage --test-coverage-include=src/ui/*.js --test-coverage-include=src/validation/consistency.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/ui.mjs",
     "test:physiology": "node --test --experimental-test-coverage --test-coverage-include=src/**/phys-*.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/physiology.mjs",

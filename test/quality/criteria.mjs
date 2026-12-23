@@ -8,6 +8,17 @@ const spread = values=>Math.max(...values)-Math.min(...values);
 const counts = values=>new Set(values).size;
 const pvc = b=>b.kind==='ventricular' && b.ectopic;
 const conducted = b=>b.kind==='conducted';
+// Compare voltage change over 80 ms across several projections. This excludes
+// slow baseline wander and avoids relying on the largest excursion in lead II.
+function activity(ecg) {
+  const lag=Math.round(.08*ecg.fs);
+  let sum=0,n=0;
+  for (const lead of ['I','II','III','V2','V5']) {
+    const v=ecg.leads[lead];
+    for (let i=lag;i<v.length;i++) { sum+=(v[i]-v[i-lag])**2; n++; }
+  }
+  return Math.sqrt(sum/n);
+}
 const sequence = (list,...checks)=>list.some((_,i)=>i+checks.length<=list.length &&
   checks.every((check,j)=>check(list[i+j])));
 
@@ -50,7 +61,7 @@ function distinctPVCs({b,at,cells}) {
   const windows=cells();
   const ectopy=b.filter(pvc);
   return ectopy.some((x,i)=>ectopy.slice(i+1).some(y=>x.focus!==y.focus && windows.some(cell=>{
-    if (cell.t0>Math.min(x.t,y.t)-.02 || cell.t1<Math.max(x.t,y.t)+.14) return false;
+    if (cell.t0>Math.min(x.t,y.t)-.02 || cell.t1<Math.max(x.t+x.qrsDuration/1000,y.t+y.qrsDuration/1000)) return false;
     const sample=(beat,k)=>at(cell.lead,beat.t+k/1000)-at(cell.lead,beat.t-.02);
     let squared=0;
     for (let k=0;k<140;k+=5) squared+=(sample(x,k)-sample(y,k))**2;
@@ -89,7 +100,7 @@ export const criteria = {
   af:['irregular fibrillatory rhythm',f=>f.af && f.pr===null],
   'af-rvr':['rapid irregular response',f=>f.af && f.rate>100],
   'af-coarse':['AF with coarse baseline undulations',f=>f.af && f.ecg.sim.segments[0].rhythm.atrial.fibAmplitude>.1],
-  'af-slow':['slow irregular response',f=>f.af && f.rate<65],
+  'af-slow':['slow irregular response',f=>f.af && f.rate<60],
   'flutter-2to1':['flutter with 2:1 response',f=>f.flutter && Math.abs(f.ar/f.rate-2)<.1],
   'flutter-4to1':['flutter with 4:1 response',f=>f.flutter && Math.abs(f.ar/f.rate-4)<.2],
   'flutter-variable':['variable flutter conduction',f=>f.flutter && spread(gaps(f.b))>.15],
@@ -132,18 +143,19 @@ export const criteria = {
   'vt-slow-capture':['VT with capture or fusion',f=>f.vt && f.b.some(x=>conducted(x)||x.kind==='fusion')],
   'polymorphic-vt':['changing ventricular axes',f=>f.vt && counts(f.b.map(x=>x.focus?.axis))>5],
   torsades:['twisting ventricular activation after initial conducted beats',f=>f.b.some(conducted) && f.b.some(x=>x.torsadesPhase!==undefined)],
-  'vf-coarse':['coarse disorganised signal without QRS',f=>!f.b.length && f.rate===null && f.span('II')>.55],
-  'vf-fine':['fine disorganised signal without QRS',f=>!f.b.length && f.rate===null && f.span('II')>.15 && f.span('II')<.55],
+  'vf-coarse':['coarse disorganised signal without QRS',f=>!f.b.length && f.rate===null && activity(f.ecg)>.32],
+  'vf-fine':['fine disorganised signal without QRS',f=>!f.b.length && f.rate===null && activity(f.ecg)>.05 && activity(f.ecg)<.32],
   'v-flutter':['rapid continuous ventricular flutter',f=>!f.b.length && f.rate>250 && f.span('II')>.5],
   'vt-to-vf':['VT followed by disorganised signal without beats',f=>f.vt && f.b.every(x=>x.seg===0) && spread(f.ecg.leads.II.slice(6*f.ecg.fs))>.5],
   aivr:['accelerated ventricular rhythm',f=>f.rate>50 && f.rate<110 && f.b.some(x=>x.kind==='ventricular')],
   idioventricular:['slow ventricular escape',f=>f.rate<50 && f.b.some(x=>x.kind==='ventricular')],
-  asystole:['no atrial or ventricular activations',f=>!f.a.length && !f.b.length && f.span('II')<.25],
+  asystole:['no atrial or ventricular activations',f=>!f.a.length && !f.b.length && activity(f.ecg)<.05],
   'p-wave-asystole':['P waves without ventricular activity',f=>f.sinus && !f.b.length],
   'fusion-beats':['hybrid ventricular activation',f=>f.b.some(x=>x.kind==='fusion' && x.fusion>0 && x.fusion<1)],
   'bidirectional-vt':['alternating ventricular origins',f=>f.vt && counts(f.b.map(x=>x.focus?.axis))===2],
   'paced-aai':['atrial pacing with conduction',f=>f.spikes.some(s=>s.chamber==='A') && f.a.some(x=>x.kind==='paced' && x.conducted)],
-  'paced-vvi':['captured ventricular spike',f=>f.spikes.some(f.capture) && f.qrs>=120],
+  'paced-vvi':['captured ventricular spike with broad QRS',f=>f.spikes.some(s=>s.chamber==='V' &&
+    f.b.some(x=>x.kind==='paced' && Math.abs(x.t-s.t-.002)<.001 && x.qrsDuration>=120))],
   'paced-ddd':['paired atrial and ventricular pacing',f=>sequence(f.spikes,s=>s.chamber==='A',s=>s.chamber==='V' && f.capture(s))],
   'pacing-fail-capture':['visible ventricular spike without paced activation',f=>f.spikes.some(s=>s.chamber==='V' && s.t+.02<f.ecg.duration && !f.capture(s))],
   'pacing-fail-sense':['ventricular spike soon after intrinsic QRS',f=>f.spikes.some(s=>s.chamber==='V' && f.b.some(x=>conducted(x) && s.t>x.t && s.t-x.t<.3))],

@@ -38,4 +38,32 @@ test('criteria reject missing features even when preset identity is retained',()
   reject('pacing-fail-sense',sample('paced-ddd'));
   reject('tremor',sample('normal'));
   reject('prwp',sample('normal'));
+  reject('prwp',sample('asystole')); // no R peaks to measure
+  reject('vf-fine',sample('vf-coarse'));
+  reject('vf-coarse',sample('vf-fine'));
+  reject('asystole',sample('vf-fine'));
+  reject('paced-vvi',sample('lbbb'));
+});
+
+test('seed regressions: complete PVCs and runs, capture failure, slow AF and mixed VVI',()=>{
+  for (const [id,seed] of [['pvc-multifocal',43],['nsvt',46],['nsvt',66],['nsvt',74],
+    ['pacing-fail-capture',23],['af-slow',77],['paced-vvi',6],['asystole',17],['vf-fine',3]]) {
+    const p=getPreset(id);
+    const ecg=generateECG({...p.spec,seed});
+    checkTeachingCase(p,ecg);
+    assert.deepEqual(generateECG(ecg.spec).leads,ecg.leads);
+  }
+});
+
+test('capture failure teaching intervention is opt-in and respects a zero probability',()=>{
+  const p=getPreset('pacing-fail-capture');
+  const {rhythm}=p.spec;
+  const run=overrides=>generateECG({seed:23,rhythm:{...rhythm,pacing:{...rhythm.pacing,...overrides}}});
+  for (const overrides of [{ensureCaptureFailure:false},{captureFailure:0}]) {
+    assert.throws(()=>checkTeachingCase(p,run(overrides)),/missing visible ventricular spike/);
+  }
+  assert.throws(()=>run({ensureCaptureFailure:1}),/ensureCaptureFailure/);
+  for (const id of ['af-slow','pacing-fail-capture','pvc-couplet','pvc-multifocal','nsvt']) {
+    assert.ok(getPreset(id).version>=2);
+  }
 });

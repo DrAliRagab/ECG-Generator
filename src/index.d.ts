@@ -71,7 +71,7 @@ export interface RhythmSpec {
     rate?: number; focus?: Focus; retrogradeP?: 'none'|'before'|'buried'|'after'|false; vfAmplitude?: number;
   };
   pacing?: { mode?: 'none'|'AAI'|'VVI'|'DDD'|'AOO'|'VOO'|false; rate?: number; avDelay?: number;
-    captureFailure?: number; senseFailure?: number; spikeAmplitude?: number; bipolar?: boolean };
+    captureFailure?: number; ensureCaptureFailure?: boolean; senseFailure?: number; spikeAmplitude?: number; bipolar?: boolean };
   ectopy?: EctopyRule[];
 }
 export interface SegmentSpec { duration?: number; heart?: HeartSpec; rhythm?: RhythmSpec }
