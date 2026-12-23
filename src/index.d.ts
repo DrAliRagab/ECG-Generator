@@ -75,6 +75,8 @@ export interface RenderOptions {
 }
 
 export interface ReportOptions extends RenderOptions {
+  /** Print the tracing at 1:1 scale on overlapping A4 pages, then the report. */
+  trueScale?: boolean;
   category?: string;
   description?: string;
   presetId?: string;
@@ -107,7 +109,7 @@ export function renderSVG(ecg: ECG, opts?: RenderOptions): string;
 export function renderPDF(ecg: ECG, opts?: ReportOptions & { reviewSheet?: boolean }): Uint8Array;
 export function renderPDFCollection(
   items: Array<{ ecg: ECG; opts: ReportOptions }>,
-  meta?: { title?: string; deflate?: (bytes: Uint8Array) => Uint8Array; reviewSheet?: boolean; generatedAt?: Date },
+  meta?: { title?: string; deflate?: (bytes: Uint8Array) => Uint8Array; reviewSheet?: boolean; trueScale?: boolean; generatedAt?: Date },
 ): Uint8Array;
 export function renderReportHTML(ecg: ECG, opts?: ReportOptions & { pageTheme?: 'light' | 'dark'; pdfBytes?: Uint8Array; fileBase?: string }): string;
 export function buildReport(ecg: ECG, ctx?: Record<string, any>): { sections: Array<{ heading: string; blocks: any[] }>; [key: string]: any };

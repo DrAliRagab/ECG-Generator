@@ -31,7 +31,7 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 | `createECG(options)` | `{ svg, ecg, spec, preset }` | One call: start from a preset, merge a spec over it, generate and render |
 | `generateECG(spec)` | `ECG` | Run the model: signals, events and measurements |
 | `renderSVG(ecg, opts)` | `string` | Draw an ECG on paper as SVG (millimetre units) |
-| `renderPDF(ecg, opts)` | `Uint8Array` | One A4 landscape page: the ECG plus measurements and summary; `reviewSheet: true` adds a fillable clinical review sheet |
+| `renderPDF(ecg, opts)` | `Uint8Array` | A4 landscape report; `trueScale: true` prints the ECG on separate sheets and `reviewSheet: true` adds a fillable clinical review sheet |
 | `renderPDFCollection(items, meta)` | `Uint8Array` | Many ECGs in one PDF with bookmarks |
 | `renderReportHTML(ecg, opts)` | `string` | A standalone HTML report page |
 | `buildReport(ecg, ctx)` | `{ sections, … }` | The report content as data, to render your own way |
@@ -165,7 +165,7 @@ The model is a single moving dipole with lead-local corrections. It reproduces t
 | `layout` | `3x4`, `cabrera`, `6x2`, `12x1`, `strip` | `3x4` |
 | `rhythmLeads` | leads for the rhythm strip(s) under a 12-lead | `['II']` |
 | `stripLeads`, `rowDuration` | leads and seconds per row for `strip` | `['II']`, 10 |
-| `speed` | mm/s: 25 or 50 | 25 |
+| `speed` | mm/s: 12.5, 25 or 50 | 25 |
 | `gain` | mm/mV: 5, 10 or 20 | 10 |
 | `theme` | `red`, `pink`, `green`, `blue`, `bw`, `monitor` | `red` |
 | `paperStyle` | `light`, `grey`, `night` | `light` |
@@ -179,6 +179,8 @@ SVG coordinates are millimetres, so printing at 100 % gives a true 25 mm/s, 10 m
 ## PDF and HTML reports
 
 The PDF writer is built in (no dependencies). PDFs use the standard Helvetica font and are not compressed unless you pass a deflate function.
+
+The default **Fit to page** report displays its print scale. For physical measurements choose **Display → PDF scale → True scale**, use `--true-scale` with the CLI, or set `trueScale: true` in `renderPDF` options or `renderPDFCollection` metadata. This prints the tracing first, then the measurements and any review sheet. Oversized tracings span A4 landscape pages, numbered by row and column with 10 mm overlap for alignment. Print at **100% / Actual size** and check that each large square measures 5 mm. Browser printing may shrink the paper.
 
 ```js
 import fs from 'node:fs';

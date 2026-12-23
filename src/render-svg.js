@@ -135,7 +135,7 @@ export function renderSVG(ecg, opts = {}) {
   const lw = opts.lineWidth ?? 0.32;
 
   const rowH = opts.rowHeight ?? (layout === '12x1' ? Math.max(20, 2.6 * gain) : layout === '6x2' ? Math.max(22, 3 * gain) : Math.max(26, 3.6 * gain));
-  const calW = 10; // mm reserved for the calibration pulse
+  const calW = Math.max(10, 5 + 0.2 * speed); // pulse starts at 3 mm; leave 2 mm before the trace
   const margin = opts.margin ?? 6; // paper border around the grid (the PDF sheet asks for a thin one)
   const estGridW = calW + Math.max(...rows.map((r) => r[r.length - 1].t1 - r[0].t0)) * speed;
   const titleW = String(opts.title ?? 'Synthetic ECG').length * 2.6; // ~mm at 4.6 bold

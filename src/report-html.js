@@ -1,6 +1,6 @@
 // Stand-alone HTML report page: the ECG plus everything in report.js. The web app opens it in a new tab
 // ("Open in new tab"); the CLI writes it with --html. It has no outside dependencies, works offline,
-// and prints cleanly (ECG on a landscape page at true scale, report on portrait pages).
+// and prints the ECG on a landscape page and report on portrait pages.
 
 import { renderSVG } from './render-svg.js';
 import { buildReport, reportHeadline } from './report.js';
@@ -164,7 +164,7 @@ export function renderReportHTML(ecg, opts = {}) {
     <div class="ecg" id="rhEcg">${svg}</div>
     <template id="rhSvgFull">${svgFull}</template>
     ${opts.pdfBytes ? `<template id="rhPdfData">${rhBase64(opts.pdfBytes)}</template>` : ''}
-    <div class="ecgnote noprint"><label><input type="checkbox" id="rhActual"> Actual size (mm)</label><span>Printing puts the ECG on a landscape page at true scale; choose "Actual size" / 100 % in the print dialog.</span></div>
+    <div class="ecgnote noprint"><label><input type="checkbox" id="rhActual"> Actual size (mm)</label><span>Browser printing can shrink the ECG. For measurements, export a true-scale PDF and print at 100%.</span></div>
   </div>
   <div class="layout">
     <nav class="toc"><b>Contents</b>${toc}</nav>

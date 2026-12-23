@@ -136,6 +136,7 @@ function pdfFromSvg(svg) {
   }
   const body = svg.replace(/<defs>[\s\S]*?<\/defs>/, '');
   const ops = ['1 J 1 j'];
+  const leadRows = new Map();
   let bg = [1, 1, 1];
   let first = true;
   for (const m of body.matchAll(/<(rect|polyline|line|text)\b([^>]*?)\/?>(?:([^<]*)<\/text>)?/g)) {
@@ -176,6 +177,10 @@ function pdfFromSvg(svg) {
       let col = pdfRGB(a.fill) || [0, 0, 0];
       if (a.opacity) col = pdfMix(col, bg, Number(a.opacity));
       let x = Number(a.x), y = Number(a.y);
+      if (a['paint-order'] === 'stroke' && font === 'F2') {
+        if (!leadRows.has(y)) leadRows.set(y, []);
+        leadRows.get(y).push({ x, txt });
+      }
       if (a['text-anchor'] === 'end') x -= pdfTextWidth(txt, font, size);
       else if (a['text-anchor'] === 'middle') x -= pdfTextWidth(txt, font, size) / 2;
       const tm = `1 0 0 -1 ${pdfN(x)} ${pdfN(y)} Tm`;
@@ -186,7 +191,7 @@ function pdfFromSvg(svg) {
       ops.push(`BT /${font} ${pdfN(size)} Tf ${tm} 0 Tr ${pdfFill(col)} ${pdfStr(txt)} Tj ET`);
     }
   }
-  return { ops: ops.join('\n'), W, H, bg };
+  return { ops: ops.join('\n'), W, H, bg, leadRows };
 }
 
 // ----------------------------------------------------------------------------------- review sheet
@@ -241,15 +246,13 @@ class PdfPage {
 }
 
 /**
- * Render an ECG to a one-page PDF for clinical review (A4 landscape): the ECG at the top, as large as
- * the page allows, and below it the measurements and what the ECG is meant to show (with its source).
+ * A4 landscape review page, or full-size tracing sheets followed by the report with trueScale.
  * opts: the renderSVG display options (layout, speed, gain, theme, paperStyle, title, …) plus
  *       { notes, category, description, presetId, spec, generatedAt }
  * Returns a Uint8Array.
  */
 export function renderPDF(ecg, opts = {}) {
-  const { P, title, report, ecgId, generatedAt } = pdfReviewPage(ecg, opts);
-  const pages = [P];
+  const { pages, title, report, ecgId, generatedAt } = pdfReviewPages(ecg, opts);
   if (opts.reviewSheet) pages.push(pdfReviewSheet({ title, report, ecgId }));
   return pdfAssemble(pages, [], {
     Title: `${title} (synthetic ECG for review)`,
@@ -270,9 +273,9 @@ export function renderPDFCollection(items, meta = {}) {
   const generatedAt = meta.generatedAt || new Date();
   const pages = [], outline = [];
   items.forEach(({ ecg, opts }, i) => {
-    const r = pdfReviewPage(ecg, { ...opts, generatedAt });
-    outline.push({ title: `${i + 1}. ${r.report.category ? r.report.category + ': ' : ''}${r.title}`, page: pages.length, y: r.P.h });
-    pages.push(r.P);
+    const r = pdfReviewPages(ecg, { trueScale: meta.trueScale, ...opts, generatedAt });
+    outline.push({ title: `${i + 1}. ${r.report.category ? r.report.category + ': ' : ''}${r.title}`, page: pages.length, y: r.pages[0].h });
+    pages.push(...r.pages);
     // meta.reviewSheet: a fillable review sheet after each ECG, for a clinician to tick and comment on
     if (meta.reviewSheet) pages.push(pdfReviewSheet({ title: r.title, report: r.report, ecgId: r.ecgId, number: i + 1 }));
   });
@@ -280,7 +283,7 @@ export function renderPDFCollection(items, meta = {}) {
   return pdfAssemble(pages, outline, {
     Title: title,
     Author: 'ECG Generator',
-    Subject: `${items.length} synthetic ECGs, one per page, for education and clinical review. Not patient data.`,
+    Subject: `${items.length} synthetic ECGs for education and clinical review. Not patient data.`,
     Keywords: 'ECG, synthetic, clinical review',
     Creator: 'ECG Generator (synthetic ECG generator)',
     CreationDate: generatedAt,
@@ -392,8 +395,53 @@ function pdfReviewSheet({ title, report, ecgId, number }) {
   return P;
 }
 
-/** Draw one review page (ECG on top, measurements and description below). */
-function pdfReviewPage(ecg, opts = {}) {
+// Each sheet clips the same vector drawing, with 10 mm of overlap for alignment.
+// Reuse one PDF form XObject per tracing so the file grows linearly with signal length.
+function pdfTracingSheets(drawing, title, rec, ecgId) {
+  const pages = [];
+  const width = 280, height = 180, overlap = 10;
+  const cols = Math.max(1, Math.ceil((drawing.W - overlap) / (width - overlap)));
+  // Put vertical joins between rows whenever possible. Labels sit 4.2 mm
+  // below the row top in renderSVG. Keep half the overlap on either side.
+  const starts = [0];
+  const boundaries = [...drawing.leadRows.keys()].map((y) => y - 4.2 - overlap / 2);
+  let next = 0;
+  while (starts.at(-1) + height < drawing.H) {
+    const end = starts.at(-1) + height - overlap;
+    while (next < boundaries.length && boundaries[next] <= end) next++;
+    const boundary = boundaries[next - 1];
+    starts.push(boundary > starts.at(-1) + height / 2 ? boundary : end);
+  }
+  const rows = starts.length;
+  const mm = PDF_MM.toFixed(8);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const p = new PdfPage(PDF_A4.h, PDF_A4.w);
+      const x = col * (width - overlap), y = starts[row];
+      const h = row + 1 < rows ? starts[row + 1] - y + overlap : height;
+      const left = (p.w - width * PDF_MM) / 2, bottom = (p.h - height * PDF_MM) / 2;
+      p.text(left, 27, title, 'F2', 11);
+      p.textRight(p.w - left, 27, `${rec} · Row ${row + 1}/${rows}, column ${col + 1}/${cols}`, 'F1', 9);
+      p.drawing = drawing;
+      p.ops.push(`q ${pdfN(left)} ${pdfN(p.h - bottom - h * PDF_MM)} ${pdfN(width * PDF_MM)} ${pdfN(h * PDF_MM)} re W n`,
+        `${mm} 0 0 -${mm} ${pdfN(left - x * PDF_MM)} ${pdfN(p.h - bottom + y * PDF_MM)} cm /Tracing Do Q`);
+      if (col) {
+        for (const [labelY, cells] of drawing.leadRows) {
+          if (labelY < y + 3 || labelY >= y + h - overlap / 2) continue;
+          const current = cells.filter((c) => c.x < x).at(-1);
+          if (current) p.textRight(left - 2, bottom + (labelY - y) * PDF_MM, current.txt, 'F2', 7);
+        }
+      }
+      p.text(left, p.h - 24, 'True scale: print at 100% (Actual size). Check a large square measures 5 mm.' +
+        (cols * rows > 1 ? ' Adjacent sheets overlap by 10 mm.' : ''), 'F2', 8);
+      p.textRight(p.w - left, p.h - 24, `Synthetic ECG · ${ecgId}`, 'F1', 8);
+      pages.push(p);
+    }
+  }
+  return pages;
+}
+
+function pdfReviewPages(ecg, opts = {}) {
   const generatedAt = opts.generatedAt || new Date();
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
@@ -447,19 +495,31 @@ function pdfReviewPage(ecg, opts = {}) {
 
   // ---- the ECG, with its title written on the paper like an ECG machine's header
   const svg = renderSVG(ecg, {
-    ...opts, notes: false, footer: false, header: 'compact', margin: 1, // thin paper border: the space goes to the grid
+    ...opts, notes: false, footer: false, header: opts.trueScale ? false : 'compact', margin: 1,
     subtitle: undefined, // just the title on the paper; the "synthetic" note is in the footer
     info: rec,
   });
   const conv = pdfFromSvg(svg);
-  const ecgTop = mx, ecgBottom = H - mx - bandH - 6;
-  const k = Math.min((W - 2 * mx) / conv.W, (ecgBottom - ecgTop) / conv.H, PDF_MM);
-  const ecgW = conv.W * k, ecgH = conv.H * k;
-  const ex = (W - ecgW) / 2;
-  P.ops.push(`q ${pdfN(k)} 0 0 ${pdfN(-k)} ${pdfN(ex)} ${pdfN(H - ecgTop)} cm`, conv.ops, 'Q');
+  const pages = [];
+  let by;
+  if (opts.trueScale) {
+    pages.push(...pdfTracingSheets(conv, title, rec, ecgId));
+    P.text(mx, mx + 12, title, 'F2', 12);
+    P.textRight(W - mx, mx + 12, `Synthetic ECG · ${ecgId} · ${rec}`, 'F1', 9);
+    by = mx + 24;
+  } else {
+    const ecgBottom = H - mx - bandH - 6;
+    const k = Math.min((W - 2 * mx) / conv.W, (ecgBottom - mx) / conv.H, PDF_MM);
+    const ex = (W - conv.W * k) / 2;
+    P.ops.push(`q ${pdfN(k)} 0 0 ${pdfN(-k)} ${pdfN(ex)} ${pdfN(H - mx)} cm`, conv.ops, 'Q');
+    by = mx + conv.H * k + 6;
+    P.text(mx, H - 13, k < PDF_MM
+      ? `Fit to page: ${(100 * k / PDF_MM).toFixed(1)}% of true size. Use the grid for measurements.`
+      : 'True scale at 100% print size. Check a large square measures 5 mm.', 'F1', 8);
+  }
+  pages.push(P);
 
   // ---- data band: three columns
-  const by = ecgTop + ecgH + 6;
   const bh = bandH; // sized to its content, not stretched to the page bottom
   P.rect(mx, by, W - 2 * mx, bh, PDF_COL.band);
   const top = by + 8, maxY = by + bh - 7;
@@ -559,7 +619,7 @@ function pdfReviewPage(ecg, opts = {}) {
   }
 
 
-  return { P, title, report, ecgId, generatedAt };
+  return { pages, title, report, ecgId, generatedAt };
 }
 
 function pdfDate(d) {
@@ -615,9 +675,7 @@ function pdfAssemble(pages, outline, info, deflate) {
     // Ff 49152); a group of one box is a plain check box that ticks and unticks (Ff 0)
     for (const [name, g] of groups) objs[g.id - 1] = `<< /FT /Btn /Ff ${g.kids.length > 1 ? 49152 : 0} /T ${pdfStr(pre + name)} /V /Off /Kids [${g.kids.map((k) => `${k} 0 R`).join(' ')}] >>`;
   });
-  for (const p of pages) {
-    const content = p.ops.join('\n');
-    let cId;
+  const stream = (content, attrs = '') => {
     if (deflate) {
       // optional Flate compression (deflate: bytes -> zlib bytes, e.g. Node's zlib.deflateSync)
       const raw = new Uint8Array(content.length);
@@ -625,10 +683,22 @@ function pdfAssemble(pages, outline, info, deflate) {
       const z = deflate(raw);
       let bin = '';
       for (let i = 0; i < z.length; i += 0x8000) bin += String.fromCharCode.apply(null, z.subarray(i, i + 0x8000));
-      cId = add(`<< /Length ${bin.length} /Filter /FlateDecode >>\nstream\n${bin}\nendstream`);
-    } else cId = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+      return add(`<< ${attrs}/Length ${bin.length} /Filter /FlateDecode >>\nstream\n${bin}\nendstream`);
+    }
+    return add(`<< ${attrs}/Length ${content.length} >>\nstream\n${content}\nendstream`);
+  };
+  const drawings = new Map();
+  for (const p of pages) {
+    const cId = stream(p.ops.join('\n'));
+    let resources = fontRes;
+    if (p.drawing) {
+      const d = p.drawing;
+      if (!drawings.has(d)) drawings.set(d, stream(d.ops,
+        `/Type /XObject /Subtype /Form /BBox [0 0 ${pdfN(d.W)} ${pdfN(d.H)}] /Resources << ${fontRes} >> `));
+      resources += ` /XObject << /Tracing ${drawings.get(d)} 0 R >>`;
+    }
     const annots = [...p.fieldAnnots, ...p.links.map((l) => add(`<< /Type /Annot /Subtype /Link /Rect [${l.rect.map(pdfN).join(' ')}] /Border [0 0 0] /A << /S /URI /URI ${pdfStr(l.url)} >> >>`))];
-    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pdfN(p.w)} ${pdfN(p.h)}] /Resources << ${fontRes} >> /Contents ${cId} 0 R${annots.length ? ` /Annots [${annots.map((a) => `${a} 0 R`).join(' ')}]` : ''} >>`));
+    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pdfN(p.w)} ${pdfN(p.h)}] /Resources << ${resources} >> /Contents ${cId} 0 R${annots.length ? ` /Annots [${annots.map((a) => `${a} 0 R`).join(' ')}]` : ''} >>`));
   }
   objs[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
   if (outlinesId) {

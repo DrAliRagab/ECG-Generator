@@ -158,7 +158,7 @@ export function buildReport(ecg, ctx = {}) {
           ['Calibration pulse', '200 ms wide', `1 mV = ${gain} mm tall`],
         ],
       },
-      { kind: 'text', text: `Quick rate: 300 ÷ large squares between R waves${speed === 25 ? '' : ` (at ${speed} mm/s use ${(1500 * speed) / 25 / 5} ÷ large squares)`}, or count QRS complexes in 10 s × 6. Print page 1 at 100 % ("Actual size") to keep true millimetre scale; the calibration pulse should measure ${gain} mm.` },
+      { kind: 'text', text: `Quick rate: ${12 * speed} ÷ large squares between R waves, or count QRS complexes in 10 s × 6. For physical measurements print a true-scale PDF at 100% ("Actual size"). Check that the calibration pulse measures ${gain} mm high.` },
     ],
   });
 

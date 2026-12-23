@@ -505,6 +505,7 @@ function reportCtx() {
     pageTheme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     fileBase: fileBase(),
     reviewSheet: $('#reviewSheet').checked, // a fillable clinical review sheet after the ECG
+    trueScale: $('#pdfScale').value === 'actual',
   };
 }
 

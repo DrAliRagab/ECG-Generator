@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createECG, renderReportHTML, generateECG, getPreset, describeTracing } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
+import { renderSVG, renderPDF, renderPDFCollection, PRESETS } from '../src/index.js';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 
 test('case identity follows the edited spec across SVG and report exports', () => {
   const original = createECG({ preset: 'normal', seed: 17 });
@@ -70,4 +73,74 @@ test('PVC descriptions use observed beats, including short, disabled and segment
   assert.doesNotMatch(findings(single), /Multifocal/);
   const seg = make({ probability: 1e-10 }, { duration: 20, segments: [{ duration: 10 }, { duration: 10 }] });
   for (const i of [0, 1]) assert.ok(new Set(visiblePVCs(seg).filter((v) => v.seg === i).map((v) => v.focus)).size >= 2);
+});
+
+test('SVG calibration is 200 ms by 1 mV and ends before the first sample', () => {
+  const ecg = generateECG({ seed: 7 });
+  for (const speed of [12.5, 25, 50]) for (const gain of [5, 10, 20]) {
+    const svg = renderSVG(ecg, { layout: 'strip', speed, gain });
+    const [cal, trace] = [...svg.matchAll(/<polyline points="([^"]+)"/g)].map((m) =>
+      m[1].split(' ', 6).map((pair) => pair.split(',').map(Number)));
+    assert.equal(cal[3][0] - cal[2][0], speed * 0.2);
+    assert.equal(cal[1][1] - cal[2][1], gain);
+    assert.ok(cal[4][0] < cal[5][0] && cal[5][0] <= trace[0][0]);
+  }
+});
+
+const asPdf = (bytes) => Buffer.from(bytes).toString('latin1');
+const pageCount = (pdf) => [...pdf.matchAll(/\/Type \/Page\b/g)].length;
+test('true-scale PDF tiles cover the full drawing at 72/25.4 points per mm, plus a report', () => {
+  const ecg = generateECG({ seed: 7 });
+  const mm = 72 / 25.4;
+  for (const [layout, speed, gain] of [
+    ['strip', 12.5, 5], ['3x4', 25, 10], ['cabrera', 50, 10], ['6x2', 25, 20], ['12x1', 50, 10],
+  ]) {
+    const pdf = asPdf(renderPDF(ecg, { layout, speed, gain, trueScale: true }));
+    const [, w, h] = pdf.match(/\/BBox \[0 0 ([\d.]+) ([\d.]+)\]/).map(Number);
+    const tiles = [...pdf.matchAll(/q ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re W n\s+([\d.]+) 0 0 -([\d.]+) ([-\d.]+) ([\d.]+) cm \/Tracing Do Q/g)];
+    assert.ok(tiles.length > 0);
+    assert.equal(pageCount(pdf), tiles.length + 1);
+    assert.equal(pdf.match(/\/Subtype \/Form/g).length, 1);
+    const rows = new Map();
+    for (const tile of tiles) {
+      const [, l, b, width, height, sx, sy, tx, ty] = tile.map(Number);
+      assert.ok(Math.abs(sx - mm) < 1e-7 && sx === sy);
+      const x = Math.round((l - tx) / mm), y = Math.round((ty - b - height) / mm);
+      const row = rows.get(y) || { end: 0, height: height / mm };
+      assert.equal(x, row.end ? Math.round(row.end - 10) : 0);
+      row.end = x + width / mm;
+      rows.set(y, row);
+    }
+    let end = 0;
+    for (const [y, row] of rows) {
+      assert.ok(Math.abs(y - (end ? end - 10 : 0)) < 0.01);
+      assert.ok(row.end >= w - 0.01);
+      end = y + row.height;
+    }
+    assert.ok(end >= h - 0.01);
+    assert.ok(pdf.includes('MEASUREMENTS') && pdf.includes('Actual size'));
+  }
+  const compact = asPdf(renderPDF(ecg));
+  assert.equal(pageCount(compact), 1);
+  assert.ok(compact.includes('Fit to page: 93.9%'));
+  const forms = asPdf(renderPDF(ecg, { trueScale: true, reviewSheet: true }));
+  assert.equal(pageCount(forms), 3);
+  assert.ok(forms.includes('/AcroForm'));
+});
+
+test('PDF collection preserves compressed vector drawings, bookmarks and review sheets', () => {
+  const items = ['normal', 'af'].map((preset) => ({ ecg: createECG({ preset, seed: 7 }).ecg, opts: { title: preset } }));
+  const pdf = asPdf(renderPDFCollection(items, { trueScale: true, reviewSheet: true, deflate: deflateSync }));
+  assert.equal(pageCount(pdf), 6);
+  const pages = [...pdf.matchAll(/(\d+) 0 obj\n<< \/Type \/Page /g)].map((m) => m[1]);
+  assert.deepEqual([...pdf.matchAll(/\/Dest \[(\d+) 0 R/g)].map((m) => m[1]), [pages[0], pages[3]]);
+  const streams = [...pdf.matchAll(/\/Filter \/FlateDecode >>\nstream\n([\s\S]*?)\nendstream/g)];
+  assert.equal(streams.length, 8);
+  for (const [, s] of streams) assert.ok(inflateSync(Buffer.from(s, 'latin1')).length > 0);
+});
+
+test('CLI true-scale export honours strip presets without mislabelling default duration', () => {
+  const pdf = asPdf(execFileSync(process.execPath, ['cli.mjs', '--preset', 'epsilon-wave', '--seed', '7', '--true-scale']));
+  assert.ok(pdf.startsWith('%PDF') && pdf.includes('Epsilon wave') && pdf.includes('50 mm/s'));
+  assert.ok(pdf.includes('/Tracing Do') && !pdf.includes('Custom ECG'));
 });
