@@ -224,6 +224,17 @@ function checkApp(presets) {
   check(el('#monitorName').textContent.includes('Segment 2'), 'scripted conversion at twice normal speed');
   el('#closeTool').click();
   check(!frame && audioClosed && !el('#traces') && title() === 'Normal sinus rhythm', 'monitor teardown');
+  tool('Vectorcardiography');
+  change('#vectorTime',0,'input');
+  change('#vectorLead','V2');
+  change('#yaw',90,'input');
+  check(el('#vectorReadout').textContent.includes('0.000 s · V2') && el('#vectorLead').options.length === 12, 'vector scrub and standard lead projection');
+  el('#vectorPlay').click();
+  clock += 400;
+  frame(clock);
+  check(el('#vectorReadout').textContent.includes('0.100 s'), 'synchronised vector playback');
+  el('#closeTool').click();
+  check(!frame, 'stop vector clock');
   window.AudioContext = realAudio;
   delete performance.now;
   window.requestAnimationFrame = raf; window.cancelAnimationFrame = cancel;

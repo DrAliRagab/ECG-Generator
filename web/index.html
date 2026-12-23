@@ -82,6 +82,11 @@
   #monitorTime { margin-left:auto }
   #monitorAlarm { color:#ffbf56 }
   #traces { display:block; width:100% }
+  .vectorBoard { color:#e7eef7; background:#101d32; padding:8px 12px 14px; border-radius:8px; text-align:center; font-variant-numeric:tabular-nums }
+  .vectorPlots { display:grid; grid-template-columns:repeat(5,1fr); gap:5px }
+  .vectorBoard canvas { display:block; width:100%; height:auto; background:#17263e; margin:8px 0 }
+  #loop0 { cursor:grab; touch-action:none }
+  @media(max-width:850px) { .vectorPlots { grid-template-columns:repeat(2,1fr) } #loop0 { max-width:260px; margin:auto } .vectorPlots div:first-child { grid-column:span 2 } }
   #timeBar { display:flex; border-radius:6px; overflow:hidden }
   #timeBar span { background:#235864; color:white; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:38px; text-indent:6px }
   #timeBar span:nth-child(even) { background:#684583 }

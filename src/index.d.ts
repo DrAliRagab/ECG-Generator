@@ -36,6 +36,8 @@ export interface Measurements {
 }
 
 export interface ECG {
+  /** Optional pre-recording dipole, in left, inferior and posterior coordinates. */
+  vector?: { xyz: [Float32Array, Float32Array, Float32Array]; projection: Record<LeadName, [number, number, number]> };
   /** Signals in mV, one sample per 1/fs seconds. */
   leads: Record<LeadName, Float32Array>;
   fs: number;
@@ -111,6 +113,8 @@ export interface CreateECGOptions extends RenderOptions {
 
 export function createECG(options?: CreateECGOptions): { svg: string; ecg: ECG; spec: ECGSpec; preset: Preset | null };
 export function generateECG(spec?: ECGSpec): ECG;
+export function generateECG(spec: ECGSpec, options: { includeVector: true }): ECG & { vector: NonNullable<ECG['vector']> };
+export function generateECG(spec: ECGSpec, options: { includeVector?: boolean }): ECG;
 export function renderSVG(ecg: ECG, opts?: RenderOptions): string;
 export function renderPDF(ecg: ECG, opts?: ReportOptions & { reviewSheet?: boolean }): Uint8Array;
 export function renderPDFCollection(

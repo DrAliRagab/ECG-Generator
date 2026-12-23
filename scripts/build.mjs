@@ -14,6 +14,7 @@ const order = [
   'src/training-timeline.js', 'web/timeline.js',
   'src/training-explain.js', 'web/explain.js',
   'src/training-compare.js', 'web/compare.js',
+  'src/phys-vector.js', 'web/vector.js',
   'web/app.js',
 ];
 

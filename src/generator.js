@@ -11,7 +11,7 @@ import { addContinuous, addSpikes, addArtifacts } from './continuous.js';
 
 export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
-export function generateECG(spec = {}) {
+export function generateECG(spec = {}, { includeVector = false } = {}) {
   spec = checkSpec(spec); // unknown or misspelled options throw instead of being silently ignored
   const fs = spec.fs ?? 1000;
   const duration = spec.duration ?? 10;
@@ -116,7 +116,11 @@ export function generateECG(spec = {}) {
   leads = applyLeadReversal(leads, spec.leadReversal);
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal);
-  return { leads, fs, duration, seed, sim, beats, measurements, spec };
+  const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
+  if (includeVector) {
+    ecg.vector = { xyz: vcg, projection: applyLeadReversal(projection, spec.leadReversal) };
+  }
+  return ecg;
 }
 
 // Reuse the machine measurement rules on the actual events from each time
