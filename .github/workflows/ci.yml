@@ -29,6 +29,8 @@ jobs:
         if: matrix.node == 22
       - run: npm run test:ui
         if: matrix.node == 22
+      - run: npm run test:architecture
+        if: matrix.node == 22
       - run: npm run test:types
         if: matrix.node == 22
       - run: npm run build

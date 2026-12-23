@@ -8,6 +8,15 @@ const displayChoices = {
   pageTheme:['light','dark'],
   header:[true,false,'compact'],
 };
+const dimensions = ['speed','gain','rowDuration','duration','stripDuration','rowHeight','lineWidth','margin'];
+const switches = ['footer','measurements','trueScale','reviewSheet'];
+const labels = ['title','subtitle','info','filterLabel','category','description','presetId','fileBase'];
+const displayKeysAllowed = new Set([
+  ...Object.keys(displayChoices),...dimensions,...switches,...labels,
+  'rhythmLeads','stripLeads','onCell','deflate','generatedAt','pdfBytes','notes',
+  // createECG carries its inputs through to the renderer.
+  'preset','presetVersion','spec','seed',
+]);
 
 function checkNotes(notes) {
   if (notes === false) return;
@@ -27,7 +36,8 @@ export function resolveDisplay(options = {}, preset = {}) {
   for (const layer of [preset,options]) {
     if (!layer || typeof layer !== 'object' || Array.isArray(layer)) throw Error('Expected display options');
     for (const [k,v] of Object.entries(layer)) {
-      if (v != null && k !== '__proto__') d[k] = v;
+      if (!displayKeysAllowed.has(k)) throw Error(`Unknown display option "${k}"`);
+      if (v != null) d[k] = v;
     }
   }
   for (const [key,choices] of Object.entries(displayChoices)) {
@@ -39,7 +49,7 @@ export function resolveDisplay(options = {}, preset = {}) {
       }
     } else if (v != null && !choices.includes(v)) throw Error(`Unknown ${key} "${v}" (valid: ${choices.join(', ')})`);
   }
-  for (const key of ['speed','gain','rowDuration','duration','stripDuration','rowHeight','lineWidth','margin']) {
+  for (const key of dimensions) {
     const min = key === 'margin' ? 0 : key === 'rowDuration' ? 0.1 : 0.001;
     const v = d[key];
     if (v != null && (!Number.isFinite(v) || v < min || v > 1000)) {
@@ -59,10 +69,10 @@ export function resolveDisplay(options = {}, preset = {}) {
     d[key] = [...list];
   }
   if (d.layout === 'strip' && !d.stripLeads.length) throw Error('A strip requires at least one lead');
-  for (const key of ['footer','measurements','trueScale','reviewSheet']) {
+  for (const key of switches) {
     if (d[key] != null && typeof d[key] !== 'boolean') throw Error(`${key} must be boolean`);
   }
-  for (const key of ['title','subtitle','info','filterLabel','category','description','presetId','fileBase']) {
+  for (const key of labels) {
     if (d[key] != null && typeof d[key] !== 'string') throw Error(`${key} must be text`);
   }
   for (const key of ['onCell','deflate']) {

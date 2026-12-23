@@ -89,6 +89,7 @@ function buildRows(layout, duration, opts) {
     // 'strip': long rhythm strip(s), wrapped every rowDuration seconds
     const leads = opts.stripLeads;
     const rowDur = Math.min(opts.rowDuration, duration);
+    if (Math.ceil(duration/rowDur)*leads.length>10000) throw Error('Strip exceeds 10000 rows; increase rowDuration or reduce stripLeads');
     for (let t = 0; t < duration - 1e-6; t += rowDur) {
       for (const lead of leads) rows.push([{ lead, t0: t, t1: Math.min(duration, t + rowDur), timeLabel: leads.length === 1 || lead === leads[0] }]);
     }
@@ -122,7 +123,7 @@ function tracePoints(arr, fs, t0, t1, x0, yBase, speed, gain, resolutionMm = 0.1
 /**
  * Render an ECG object (from generateECG) to an SVG string.
  * opts: { layout, rhythmLeads, stripLeads, rowDuration, speed, gain, theme, paperStyle, title, subtitle,
- *         header, footer, measurements, lineWidth, rowHeight, clip, filterLabel, info }
+ *         header, footer, measurements, lineWidth, rowHeight, margin, filterLabel, info }
  */
 export function renderSVG(ecg, opts = {}) {
   opts = resolveDisplay(opts);
@@ -131,6 +132,12 @@ export function renderSVG(ecg, opts = {}) {
   const theme = typeof opts.theme === 'object' ? { ...themes.red, ...opts.theme } : themes[opts.theme];
   const duration = Math.min(opts.duration ?? ecg.duration, ecg.duration);
   const rows = buildRows(layout, duration, opts);
+  // Inverting a lead copies its samples. Reuse that array across wrapped rows.
+  const traces = new Map();
+  function traceFor(name) {
+    if (!traces.has(name)) traces.set(name,leadData(ecg.leads,name));
+    return traces.get(name);
+  }
   const compactHeader = opts.header === 'compact'; // one line on the paper: title (+ subtitle) left, info right
   const showHeader = opts.header !== false && !compactHeader;
   const showFooter = opts.footer !== false;
@@ -162,7 +169,7 @@ export function renderSVG(ecg, opts = {}) {
   const rowExt = rows.map((row) => {
     let up = gain, down = 0; // the calibration pulse is 1 mV tall
     for (const cell of row) {
-      const a = leadData(ecg.leads, cell.lead);
+      const a = traceFor(cell.lead);
       const i1 = Math.min(a.length - 1, Math.ceil(cell.t1 * ecg.fs));
       for (let i = Math.max(0, Math.floor(cell.t0 * ecg.fs)); i <= i1; i++) {
         const v = a[i] * gain;
@@ -251,7 +258,7 @@ export function renderSVG(ecg, opts = {}) {
     row.forEach((cell, c) => {
       opts.onCell?.({ ...cell, x, base, speed, gain, top: r ? top : gy,
         bottom: r === rows.length - 1 ? gy + gridH : top + rowH, right: x + (cell.t1 - cell.t0) * speed });
-      const data = leadData(ecg.leads, cell.lead);
+      const data = traceFor(cell.lead);
       const pts = tracePoints(data, ecg.fs, cell.t0, cell.t1, x, base, speed, gain);
       paths.push(`<polyline points="${pts}" fill="none" stroke="${theme.trace}" stroke-width="${lw}" stroke-linejoin="round" stroke-linecap="round"/>`);
       const label = cell.lead;

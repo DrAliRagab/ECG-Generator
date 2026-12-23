@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { createECG, PRESETS, renderPDFCollection } from '../src/index.js';
+import { createECG, PRESETS, renderPDFCollection, resolveDisplay } from '../src/index.js';
+import { caseMetadata } from '../src/presets.js';
 
 const args = process.argv.slice(2);
 const seedAt = args.indexOf('--seed');
@@ -19,17 +20,7 @@ const presets = [...PRESETS].sort((a, b) => order.indexOf(a.category) - order.in
 
 const items = presets.map((p) => {
   const { ecg, spec, preset } = createECG({ preset: p.id, seed });
-  const d = { ...(preset.display || {}) };
-  return {
-    ecg,
-    opts: {
-      ...d,
-      layout: d.layout || '3x4',
-      title: preset.name,
-      notes: (preset.summary || preset.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined,
-      category: preset.category, description: preset.description, presetId: preset.id, spec,
-    },
-  };
+  return { ecg, opts:{...resolveDisplay(preset.display),...caseMetadata(preset,spec),spec} };
 });
 
 const bytes = renderPDFCollection(items, { title: `ECG library: ${items.length} ECGs`, deflate: (b) => zlib.deflateSync(b, { level: 9 }), reviewSheet: review });

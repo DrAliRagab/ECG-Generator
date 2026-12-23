@@ -216,7 +216,8 @@ test('resolve paper defaults and overrides without modifying the catalogue', () 
 
 test('reject malformed rendering options before drawing any cells in every format', () => {
   const ecg = generateECG({seed:7});
-  for (const options of [null,[],1,{theme:[]},{theme:{trace:'" onload="'}},{theme:{bad:'#abc'}},{theme:{bg:1}},
+  assert.throws(()=>renderSVG({...ecg,duration:600},{layout:'strip',stripLeads:['-II','I'],rowDuration:.1}),/10000 rows/);
+  for (const options of [null,[],1,{gian:5},{theme:[]},{theme:{trace:'" onload="'}},{theme:{bad:'#abc'}},{theme:{bg:1}},
     {pageTheme:'night'},{margin:-1},{gain:Infinity},{rowDuration:0},{stripDuration:1001},{speed:'25'},
     {layout:'strip',stripLeads:[]},{rhythmLeads:1},{stripLeads:Array(25).fill('II')},{rhythmLeads:[null]},
     {stripLeads:['--II']},{header:1},{footer:1},{title:3},{onCell:true},{generatedAt:0},{generatedAt:new Date(NaN)},
