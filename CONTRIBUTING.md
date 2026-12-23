@@ -19,12 +19,14 @@ npm run test:browser  # exercise the rebuilt file in Chrome (override executable
 npm run test:coverage # Node 22.8+; runs all Node suites with src/*.js coverage thresholds
 npm run test:training # Node 22.8+; enforces 100% lines, branches and functions for src/training-*.js
 npm run test:physiology # Node 22.8+; same 100% thresholds for src/phys-*.js
+npm run test:ui        # Node 22.8+; same 100% thresholds for src/ui-*.js
 npm run test:types    # strict public API checks; npm fetches the pinned TypeScript compiler
 npm start         # web UI at http://localhost:5173
 ```
 
 Useful debugging tools:
 
+- `npm run test:browser` checks the offline build, including the 320, 390, 844, 901 and 1440 CSS pixel layouts. After changing `web/` or `src/`, rebuild first. The Node coverage reports cover `src/`; browser interaction checks run separately.
 - `node test/beatplot.mjs @<preset> out.svg` plots one beat per lead at large scale.
 - `node test/notchscan.mjs` flags QRS complexes with more turning points than their pattern explains.
 - `node cli.mjs --preset <id> --pdf --out x.pdf` writes the ECG with its measurements and summary.

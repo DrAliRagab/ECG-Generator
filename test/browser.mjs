@@ -563,6 +563,37 @@ function checkLayout() {
   check(paper.innerHTML!==svg,'keyboard redo');
 }
 
+function checkStorage(blocked) {
+  const el = selector=>document.querySelector(selector);
+  const check = (pass,message)=>{ if (!pass) throw Error(message); };
+  el('#openCases').click();
+  if (blocked) {
+    check(!el('#sessionOnly').hidden,'blocked storage notice');
+    el('#caseName').value='Offline';
+    el('#saveCase').click();
+    check(el('#caseList').selectedOptions[0].textContent==='Offline','session save');
+    el('#closeCases').click();
+    el('#openCases').click();
+    el('#restoreCase').click();
+    check(el('#ecg svg') && !el('#btnPdf').disabled,'session restore');
+  } else {
+    check(el('#editorMode').value==='Advanced','settings level after restart');
+    check(el('#caseList').length===1 && el('#caseList').selectedOptions[0].textContent==='Both blocks','ignore damaged cases');
+    el('#restoreCase').click();
+    check(el('.view .settingWarnings').textContent.includes('Segment 2: RBBB'),'saved recording after restart');
+  }
+  el('#openLibrary').click();
+  if (blocked) {
+    el('.star').click();
+    check(!el('#libraryStorage').hidden,'favourites storage notice');
+  }
+  el('#libraryScope').value='Favourites';
+  el('#libraryScope').dispatchEvent(new Event('change'));
+  check(document.querySelectorAll('.caseChoice').length===1,'favourites after reopen');
+  el('.caseChoice').click();
+  check(el('#ecg svg') && !el('#btnPdf').disabled,'library still works');
+}
+
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));
 try {
   const html = readFileSync(new URL('../dist/ecg-generator.html', import.meta.url), 'utf8');
@@ -572,13 +603,30 @@ try {
     catch (e) { document.body.textContent = e.stack; }
   </script></body>`));
   const chrome = process.env.CHROME_BIN || (process.platform === 'win32' ? 'chrome.exe' : 'google-chrome');
-  const run = spawnSync(chrome, ['--headless', '--disable-gpu', '--no-first-run',
-    `--user-data-dir=${join(tmp, 'profile')}`, '--dump-dom', pathToFileURL(file).href],
-  { encoding: 'utf8', timeout: 60000, maxBuffer: 5e6 });
-  if (run.error) throw run.error;
-  assert.equal(run.status, 0, run.stderr);
-  assert.ok(/<body[^>]*>ECG_BROWSER_PASS\s*<\/body>/.test(run.stdout), run.stdout.slice(-900));
+  function checkPage(profile,marker) {
+    const run = spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--hide-scrollbars',
+      `--user-data-dir=${join(tmp,profile)}`,'--dump-dom',pathToFileURL(file).href],
+    {encoding:'utf8',timeout:90000,maxBuffer:12e6});
+    if (run.error) throw run.error;
+    assert.equal(run.status,0,run.stderr);
+    assert.ok(new RegExp(`<body[^>]*>${marker}\\s*</body>`).test(run.stdout),run.stdout.slice(-1400));
+  }
+  checkPage('profile','ECG_BROWSER_PASS');
   console.log('Offline browser checks passed');
+  // Reopen the same file and profile. Mix corrupt entries with the case saved
+  // by checkApp, then exercise the fallback when storage itself is unavailable.
+  for (const blocked of [false,true]) {
+    const before = blocked
+      ? `Object.defineProperty(window,'localStorage',{get(){throw new Error('Storage denied');}})`
+      : `const key='ecg.cases.v1', savedCases=JSON.parse(localStorage.getItem(key));
+         localStorage.setItem(key,JSON.stringify([null,{name:'incomplete'},...savedCases]))`;
+    writeFileSync(file,html.replace('<head>',()=>`<head><script>${before}</script>`).replace(/<\/body>(?=\s*<\/html>\s*$)/,()=>`<script>
+      try { (${checkStorage})(${blocked}); document.body.textContent='STORAGE_PASS'; }
+      catch (e) { document.body.textContent=e.stack; }
+    </script></body>`));
+    checkPage('profile','STORAGE_PASS');
+  }
+  console.log('Reload, damaged storage and session-only checks passed');
   const sizes = [[320,568],[390,844],[844,390],[901,680],[1440,900]];
   const frame = html.replace(/<\/body>(?=\s*<\/html>\s*$)/,()=>`<script>
     try { (${checkLayout})(); parent.done('pass'); }
@@ -597,12 +645,7 @@ try {
       document.body.append(pane);
     }
   </script></body>`);
-  const layout = spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--hide-scrollbars',
-    `--user-data-dir=${join(tmp,'layout')}`,'--dump-dom',pathToFileURL(file).href],
-  {encoding:'utf8',timeout:60000,maxBuffer:12e6});
-  if (layout.error) throw layout.error;
-  assert.equal(layout.status,0,layout.stderr);
-  assert.ok(layout.stdout.includes('<body>LAYOUT_PASS</body>'),layout.stdout.slice(-1800));
+  checkPage('layout','LAYOUT_PASS');
   console.log('Workspace and touch checks passed:',sizes.map(s=>s.join('×')).join(', '));
 } finally {
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });

@@ -2,9 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { editorLevel, editorModes, matchesSetting } from '../src/ui-settings.js';
 import { libraryPage, rememberPreset, localList, thumbnailPath } from '../src/ui-library.js';
-import { PRESETS, generateECG } from '../src/index.js';
+import { PRESETS, generateECG, renderSVG } from '../src/index.js';
 import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui-history.js';
 import { settingWarnings } from '../src/ui-warnings.js';
+
+test('only the light red-grid paper uses the new white background; grid, ink and alternate styles persist', () => {
+  const ecg = generateECG({seed:7});
+  const svg = renderSVG(ecg);
+  assert.match(svg,/<rect width="[^"]+" height="[^"]+" fill="#ffffff"/);
+  assert.match(svg,/stroke="#f7c9c9" stroke-width="0.07"/);
+  assert.match(svg,/stroke="#e88a8a" stroke-width="0.18"/);
+  assert.match(svg,/<text [^>]*fill="#5a1d1d"/);
+  assert.match(svg,/<polyline [^>]*stroke="#111111"/);
+  assert.doesNotMatch(svg,/#fffafa/);
+  assert.match(renderSVG(ecg,{paperStyle:'night'}),/fill="#262122"/);
+  assert.match(renderSVG(ecg,{paperStyle:'grey'}),/fill="#c4c1bf"/);
+  assert.match(renderSVG(ecg,{theme:'pink'}),/fill="#fff5f7"/);
+});
 
 test('settings guidance covers opposing conditions and inactive pacing without mutating the case', () => {
   const ecg = generateECG({seed:5,heart:{

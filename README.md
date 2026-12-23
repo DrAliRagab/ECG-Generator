@@ -30,9 +30,18 @@
 
 Open the **[live demo](https://draliragab.github.io/ECG-Generator/)**, or download [`dist/ecg-generator.html`](dist/ecg-generator.html) and open it locally. It is one self-contained file that works offline.
 
+#### Workspace
+
+- **Library** shows four-second lead II previews. Filter by category or keyword, star favourites, or reopen recent presets. Loading a preset keeps your current seed.
+- **Settings** starts at Basic. Switch to Intermediate or Advanced for more controls, or search all levels. Open the modified settings list to reset an edit. Undo and redo retain up to 50 steps, including changes to the seed and display.
+- **Saved** stores named configurations in the current browser. Use synthetic data only. If storage is blocked, saves last until the page closes or reloads. Keep a copy of the JSON for use elsewhere.
+- **ECG details** contains measurements, findings and simulated events. Use **Fit** to see the entire width, or open full screen for a closer look. Viewing zoom leaves exports unchanged.
+- **On phones**, use the bottom bar for Settings, Library, Tools and Export. Swipe the tracing to pan or pinch to zoom. Paper style is under Tools. Choose **Done** to close settings.
+- **Keyboard:** `/` finds presets, `[` toggles settings, `M` opens Measure, `L` opens Library, `F` toggles full screen, and `?` lists shortcuts and lets you disable single-key commands.
+
 #### Teaching tools
 
-Choose a preset, then use the buttons above the paper. For a first exercise, select **Wenckebach**, open **Measure** and measure consecutive PR intervals. Open **Show me why** to check the sequence against the simulated events.
+Choose a preset and open **Tools**. For a first exercise, select **Wenckebach**, open **Measure** and measure consecutive PR intervals. Open **Show me why** to check the sequence against the simulated events.
 
 | Tool | What to try |
 |---|---|
