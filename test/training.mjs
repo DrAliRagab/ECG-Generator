@@ -129,7 +129,7 @@ test('monitor: rate and rhythm alarms clear at restart', () => {
   assert.equal(monitorStatus(generateECG({ seed:7, physiology:{age:'infant'} }),5).alarm,'');
 });
 test('quiz bank: unique options, generated numeric keys, grading and complete interpretations', () => {
-  assert.equal(quizTopics.length, 10);
+  assert.equal(quizTopics.length, 11);
   for (const advanced of [true, false]) for (const topic of quizTopics) {
     const cards = quizDeck(topic, advanced, 6, {}, 10, () => 0.37);
     for (const [i, card] of cards.entries()) {
@@ -152,7 +152,7 @@ test('quiz bank: unique options, generated numeric keys, grading and complete in
 test('timed quiz and overdue scheduling use absolute deadlines', () => {
   const now = 2000000;
   const history = { 'Rhythm:af': { due: 10 }, 'Rhythm:normal': { due: now + 50 } };
-  const cards = quizDeck('Mixed', true, 58, history, now, () => 0.2);
+  const cards = quizDeck('Mixed', true, 68, history, now, () => 0.2);
   assert.equal(cards[0].id, 'af');
   assert.equal(cards.at(-1).key, 'Rhythm:normal');
   assert.deepEqual(quizReview(null,false,now), { streak: 0, due: now + 600000 });

@@ -9,7 +9,12 @@ export function quizTool({ root, download }) {
   try { history = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* session only */ }
   let questions, results, index, immediate, typed, deadline, timer;
   const answer = q => q.fields.map(f => `${f.prompt}: ${f.answers[0]}`).join(' · ');
-  const paper = q => renderSVG(q.ecg, { header: false, footer: false, title: 'Practice ECG', measurements: false });
+  function paper(q) {
+    const options = { header:false, footer:false, title:'Practice ECG', measurements:false };
+    if (!q.reference) return renderSVG(q.ecg,options);
+    const strip = { ...options, layout:'strip', stripLeads:['II','V2','V5'] };
+    return `<b>Clean reference</b>${renderSVG(q.reference,strip)}<b>Recorded signal · identify the simulated change</b>${renderSVG(q.ecg,strip)}`;
+  }
   function setup() {
     clearInterval(timer);
     root.innerHTML = `<h3>Practice or take an exam</h3><div class="toolrow">

@@ -1,6 +1,8 @@
 // SVG renderer. All geometry is in millimetres (viewBox units = mm), so printing at 100 %
 // gives a true 25 mm/s, 10 mm/mV tracing.
 
+import { filterCaption } from './phys-recording.js';
+
 export const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
 
 export const GRID_THEMES = {
@@ -300,7 +302,7 @@ export function renderSVG(ecg, opts = {}) {
 
   if (showFooter) {
     const fy = gy + gridH + 5.5;
-    const filt = opts.filterLabel ?? '0.05–150 Hz';
+    const filt = opts.filterLabel ?? filterCaption(ecg.spec?.recording);
     out.push(`<text x="${gx}" y="${fy}" font-size="3" fill="${theme.text}" xml:space="preserve">${speed} mm/s    ${gain} mm/mV    ${esc(filt)}    ${layout === 'strip' ? 'Rhythm strip' : '12-lead'}    seed ${esc(ecg.seed)}</text>`);
     const notice = 'For education / illustration · not patient data';
     const link = `<a href="${PROJECT_URL}" xlink:href="${PROJECT_URL}" target="_blank"><tspan fill="${theme.link || '#1a4fa0'}">${PROJECT_URL.replace(/^https:\/\//, '')}</tspan></a>`;

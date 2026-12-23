@@ -13,6 +13,7 @@
 
 import { describeTracing } from './findings.js';
 import { ageProfiles } from './phys-profile.js';
+import { filterCaption } from './phys-recording.js';
 
 const REPORT_VERSION = '1.0';
 
@@ -155,7 +156,7 @@ export function buildReport(ecg, ctx = {}) {
         ['Signal length', `${fmt(ecg.duration, ' s')}`],
         ['Paper speed', `${speed} mm/s`],
         ['Gain', `${gain} mm/mV`],
-        ['Filter (displayed)', d.filterLabel || '0.05–150 Hz'],
+        ['Filter (displayed)', d.filterLabel || filterCaption(spec.recording)],
         ['Sampling rate', `${ecg.fs} Hz`],
         ['Paper', `${d.theme && typeof d.theme === 'string' ? d.theme : 'red'} grid, ${d.paperStyle || 'light'} style`],
         ['Random seed', String(ecg.seed)],

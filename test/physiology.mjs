@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateECG, getPreset, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF, describeTracing } from '../src/index.js';
+import { generateECG, getPreset, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF, renderSVG, describeTracing } from '../src/index.js';
+import { recordingChain, filterCaption } from '../src/phys-recording.js';
+import { quizDeck, quizQuestion, quizMark } from '../src/training-quiz.js';
 import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/phys-vector.js';
 import { ageProfiles, orientComponents } from '../src/phys-profile.js';
 
@@ -87,6 +89,61 @@ test('incomplete faults, invalid timing, unknown settings and extra electrodes f
   for (const recording of [{contact:'pop'},{electrode:'RA'},{contact:'pop',electrode:'V7'},{start:1},{end:2},
     {movement:'CPR',start:2,end:1},{movement:'CPR',end:11},{movement:'CPR',start:10},{gainTypo:1}]) {
     assert.throws(()=>checkSpec({recording}),/recording|electrode|interval|Timing/);
+  }
+});
+
+test('gain, DC saturation and clipping act on samples before filtering and leave the paper scale intact', () => {
+  const clean = recorded({});
+  const r = {gainError:2,offset:.25,clip:.5};
+  const limited = recorded(r);
+  for (const l of LEADS) {
+    assert.deepEqual(limited.leads[l],clean.leads[l].map(x=>Math.max(-.5,Math.min(.5,x*2+.25))));
+  }
+  assert.ok(limited.leads.II.includes(.5));
+  assert.deepEqual(limited.measurements,clean.measurements);
+  assert.ok(renderSVG(limited).includes('10 mm/mV'));
+  assert.match(summary(limited),/Input calibration.*Baseline offset.*Input clipping/);
+  const saturated = recorded({offset:8,clip:1,highPass:.5});
+  assert.ok(saturated.leads.I.every(x=>x===0));
+  for (const recording of [{highPass:5,lowPass:5},{lowPass:125},{clip:0},{gainError:5},{offset:11},{highPass:0}]) {
+    assert.throws(()=>recorded(recording),/cutoff|recording/);
+  }
+});
+
+test('causal cutoffs give −3 dB at the requested frequency across sample rates and cause visible distortion', () => {
+  for (const fs of [100,250,1000,4000]) {
+    function amplitude(settings,freq) {
+      const samples = Float32Array.from({length:fs*4},(_,i)=>Math.sin(2*Math.PI*freq*i/fs));
+      recordingChain({II:samples},settings,fs);
+      return Math.sqrt(samples.slice(2*fs).reduce((sum,x)=>sum+x*x,0)/fs);
+    }
+    for (const field of ['highPass','lowPass']) assert.ok(Math.abs(amplitude({[field]:5},5)-Math.SQRT1_2)<1e-5);
+    assert.ok(amplitude({highPass:5},1)<.21);
+    assert.ok(amplitude({lowPass:5},25)<.21);
+    assert.ok(amplitude({highPass:1,lowPass:35},6)>.96);
+  }
+  const original = recorded({}), filtered = recorded({highPass:3,lowPass:35});
+  const st = Math.round((visible(original)[0].t+.14)*original.fs);
+  assert.ok(Math.abs(filtered.leads.II[st]-original.leads.II[st])>.04);
+  assert.equal(filterCaption({lowPass:20}),'LP 20 Hz');
+  assert.equal(filterCaption({highPass:1}),'HP 1 Hz');
+  assert.match(summary(filtered),/High-pass filter 3 Hz.*Low-pass filter 35 Hz/);
+  for (const output of [renderSVG(filtered),renderReportHTML(filtered),Buffer.from(renderPDF(filtered)).toString('latin1')]) {
+    assert.ok(output.includes('HP 3 / LP 35 Hz'));
+  }
+  assert.deepEqual(filtered.leads,recorded(JSON.parse(JSON.stringify(filtered.spec.recording))).leads);
+});
+
+test('all ten artefact quiz cases have a matched clean reference and a unique graded choice', () => {
+  const cards = quizDeck('Artefacts',true,10,{},0,()=>.31);
+  assert.equal(new Set(cards.map(c=>c.id)).size,10);
+  for (const card of cards) {
+    const {fields,reference,ecg,explanation} = quizQuestion(card,true);
+    assert.equal(ecg.seed,reference.seed);
+    assert.deepEqual(ecg.measurements,reference.measurements);
+    assert.ok(['II','V2','V5'].some(l=>ecg.leads[l].some((v,i)=>Math.abs(v-reference.leads[l][i])>.05)));
+    assert.equal(fields[0].options.filter(o=>quizMark(fields,[o])[0]).length,1);
+    assert.ok(explanation.length>30);
   }
 });
 

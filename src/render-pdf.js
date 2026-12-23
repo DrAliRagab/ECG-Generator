@@ -8,6 +8,7 @@
 import { renderSVG } from './render-svg.js';
 import { buildReport, reportHeadline } from './report.js';
 import { describeTracing } from './findings.js';
+import { filterCaption } from './phys-recording.js';
 
 const PDF_MM = 72 / 25.4;
 const PDF_A4 = { w: 595.28, h: 841.89 };
@@ -453,7 +454,7 @@ function pdfReviewPages(ecg, opts = {}) {
   const mx = 8 * PDF_MM;
   const ecgId = `${opts.presetId || 'custom'} · seed ${ecg.seed}`;
 
-  const rec = `${opts.speed ?? 25} mm/s · ${opts.gain ?? 10} mm/mV · ${opts.filterLabel || '0.05–150 Hz'}`;
+  const rec = `${opts.speed ?? 25} mm/s · ${opts.gain ?? 10} mm/mV · ${opts.filterLabel || filterCaption(ecg.spec?.recording)}`;
 
   // ---- band columns (measured first: the About column grows with its content, the ECG takes the rest)
   const gap = 16, pad = 12;

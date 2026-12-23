@@ -1571,14 +1571,53 @@ const recordingFields = {
   start: ['Fault / movement start (s)',0,600],
   end: ['Fault / movement end (s)',0,600],
   placement: ['Chest placement', ['V3-V4 swap','V5-V6 swap','V4 too lateral','V5 too medial']],
+  gainError: ['Calibration multiplier (×)',.1,4],
+  offset: ['Baseline offset (mV)',-10,10],
+  clip: ['Clipping limit (±mV)',.05,10],
+  highPass: ['High-pass cutoff (Hz)',.01,20],
+  lowPass: ['Low-pass cutoff (Hz)',1,500],
 };
 
-function validateRecording(value, duration) {
+function validateRecording(value, duration, fs) {
   const r = checkedSettings('recording',value,recordingFields);
   if (!!r.contact !== !!r.electrode) throw new Error('Choose both a contact fault and an electrode');
   if ((r.start != null || r.end != null) && !r.contact && !r.movement) throw new Error('Timing requires a contact fault or movement');
   if ((r.start ?? 0) >= (r.end ?? duration) || r.end > duration) throw new Error(`Recording interval must start before its end and fit within ${duration} s`);
+  if (r.lowPass >= fs/2) throw new Error(`Low-pass cutoff must be below ${fs/2} Hz at this sampling rate`);
+  if (r.highPass >= r.lowPass) throw new Error('High-pass cutoff must be lower than the low-pass cutoff');
   return r;
+}
+
+function filterCaption(r) {
+  if (!r?.highPass && !r?.lowPass) return '0.05–150 Hz';
+  return [r.highPass && `HP ${r.highPass}`,r.lowPass && `LP ${r.lowPass}`].filter(Boolean).join(' / ') + ' Hz';
+}
+
+// First-order causal Butterworth section (bilinear transform with prewarping).
+// Initialize to the steady response to the first sample to avoid a false step.
+function filterSection(samples, hz, fs, high) {
+  const k = Math.tan(Math.PI*hz/fs);
+  const b = (high ? 1 : k)/(1+k), feedback = (1-k)/(1+k);
+  let x = samples[0], y = high ? 0 : x;
+  for (let i=0;i<samples.length;i++) {
+    const next = samples[i];
+    y = b*(high ? next-x : next+x) + feedback*y;
+    samples[i] = y;
+    x = next;
+  }
+}
+
+function recordingChain(leads, r, fs) {
+  const {gainError=1,offset=0,clip=Infinity,highPass,lowPass} = r;
+  for (const samples of Object.values(leads)) {
+    if (gainError !== 1 || offset || r.clip) {
+      for (let i=0;i<samples.length;i++) {
+        samples[i] = Math.max(-clip,Math.min(clip,gainError*samples[i]+offset));
+      }
+    }
+    if (highPass) filterSection(samples,highPass,fs,true);
+    if (lowPass) filterSection(samples,lowPass,fs,false);
+  }
 }
 
 // Same mapping on the measured channels and the ideal projection matrix.
@@ -2557,7 +2596,7 @@ function checkSpec(spec = {}) {
   if (out.physiology?.blockSide && !out.physiology.blockRate) throw new Error('Set physiology.blockRate to enable rate-dependent block');
   specNum('duration', out.duration, { min: 0.5, max: 600 });
   specNum('fs', out.fs, { min: 100, max: 4000 });
-  if (out.recording !== undefined) out.recording = validateRecording(out.recording,out.duration ?? 10);
+  if (out.recording !== undefined) out.recording = validateRecording(out.recording,out.duration ?? 10,out.fs ?? 1000);
   if (out.seed !== undefined && out.seed !== null && (typeof out.seed !== 'number' || !Number.isFinite(out.seed))) throw new Error('seed must be a number');
   out.heart = specCheckHeart(out.heart, '');
   out.rhythm = specCheckRhythm(out.rhythm, '');
@@ -3047,6 +3086,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
     disturbRecording(leads,spec.recording,fs,seed);
   }
   leads = applyLeadReversal(leads, spec.leadReversal);
+  if (spec.recording) recordingChain(leads,spec.recording,fs);
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };
@@ -3198,6 +3238,8 @@ function measure(sim, beats, duration, projection, reversal, physiology) {
 // ---- src/render-svg.js
 // SVG renderer. All geometry is in millimetres (viewBox units = mm), so printing at 100 %
 // gives a true 25 mm/s, 10 mm/mV tracing.
+
+
 
 const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
 
@@ -3498,7 +3540,7 @@ function renderSVG(ecg, opts = {}) {
 
   if (showFooter) {
     const fy = gy + gridH + 5.5;
-    const filt = opts.filterLabel ?? '0.05–150 Hz';
+    const filt = opts.filterLabel ?? filterCaption(ecg.spec?.recording);
     out.push(`<text x="${gx}" y="${fy}" font-size="3" fill="${theme.text}" xml:space="preserve">${speed} mm/s    ${gain} mm/mV    ${esc(filt)}    ${layout === 'strip' ? 'Rhythm strip' : '12-lead'}    seed ${esc(ecg.seed)}</text>`);
     const notice = 'For education / illustration · not patient data';
     const link = `<a href="${PROJECT_URL}" xlink:href="${PROJECT_URL}" target="_blank"><tspan fill="${theme.link || '#1a4fa0'}">${PROJECT_URL.replace(/^https:\/\//, '')}</tspan></a>`;
@@ -3538,6 +3580,7 @@ function renderSVG(ecg, opts = {}) {
 //   { kind: 'code', text }                       monospaced block (JSON, commands)
 //   { kind: 'list', title, items }               bulleted list (key ECG features)
 //   { kind: 'findings', title, segments }        what the tracing contains (findings.js describeTracing)
+
 
 
 
@@ -3683,7 +3726,7 @@ function buildReport(ecg, ctx = {}) {
         ['Signal length', `${fmt(ecg.duration, ' s')}`],
         ['Paper speed', `${speed} mm/s`],
         ['Gain', `${gain} mm/mV`],
-        ['Filter (displayed)', d.filterLabel || '0.05–150 Hz'],
+        ['Filter (displayed)', d.filterLabel || filterCaption(spec.recording)],
         ['Sampling rate', `${ecg.fs} Hz`],
         ['Paper', `${d.theme && typeof d.theme === 'string' ? d.theme : 'red'} grid, ${d.paperStyle || 'light'} style`],
         ['Random seed', String(ecg.seed)],
@@ -4062,6 +4105,11 @@ function describeTracing(ecg) {
     if (placement) items.push(`Chest placement: ${placement}`);
     if (contact) items.push(`${electrode} contact: ${contact} (${start}–${end} s)`);
     if (movement) items.push(`${movement} artefact (${start}–${end} s)`);
+    if (recording.gainError) items.push(`Input calibration ×${recording.gainError} (paper scale unchanged)`);
+    if (recording.offset) items.push(`Baseline offset ${recording.offset} mV`);
+    if (recording.clip) items.push(`Input clipping at ±${recording.clip} mV`);
+    if (recording.highPass) items.push(`High-pass filter ${recording.highPass} Hz`);
+    if (recording.lowPass) items.push(`Low-pass filter ${recording.lowPass} Hz`);
     if (items.length) result[result.length-1].groups.push({name:'Recording effects',items});
   }
   const noise = ecg.spec && ecg.spec.noise;
@@ -4083,6 +4131,7 @@ function describeTracing(ecg) {
 // (converted from the SVG this generator draws, so it matches the screen), and below it the
 // measurements and what the ECG is meant to show, with its source.
 // Standard Helvetica fonts (WinAnsi), so no font is embedded; the source link is clickable.
+
 
 
 
@@ -4532,7 +4581,7 @@ function pdfReviewPages(ecg, opts = {}) {
   const mx = 8 * PDF_MM;
   const ecgId = `${opts.presetId || 'custom'} · seed ${ecg.seed}`;
 
-  const rec = `${opts.speed ?? 25} mm/s · ${opts.gain ?? 10} mm/mV · ${opts.filterLabel || '0.05–150 Hz'}`;
+  const rec = `${opts.speed ?? 25} mm/s · ${opts.gain ?? 10} mm/mV · ${opts.filterLabel || filterCaption(ecg.spec?.recording)}`;
 
   // ---- band columns (measured first: the About column grows with its content, the ECG takes the rest)
   const gap = 16, pad = 12;
@@ -5856,6 +5905,20 @@ function measureTool({ root, ecg, display, download }) {
 
 
 
+// Paired recordings keep rhythm, scale and seed fixed across each question.
+const artefactCases = {
+  pop: ['Electrode pop|Pop', {contact:'pop',electrode:'V2',start:2}, 'V2 jumps abruptly and then returns exponentially to baseline.'],
+  loose: ['Intermittent contact|Loose electrode', {contact:'intermittent',electrode:'V5'}, 'V5 repeatedly loses its ECG signal and recovers while the other channels continue.'],
+  compression: ['CPR artefact|CPR|Compressions', {movement:'CPR'}, 'A large repetitive deflection at about 110 per minute crosses several leads independently of the QRS.'],
+  tremor: ['Rest tremor|Tremor|Parkinsonian tremor', {movement:'Parkinsonian tremor'}, 'Oscillations near 5 Hz wax and wane and are stronger in II than in the chest channels.'],
+  open: ['Electrode disconnection|Disconnected electrode|Disconnection', {contact:'disconnected',electrode:'V2',start:1}, 'V2 loses its cardiac signal and stays noisy while the other leads continue.'],
+  travel: ['Transport motion|Transport|Movement', {movement:'transport'}, 'Slow baseline shifts, vibration and irregular jolts appear together across channels.'],
+  saturation: ['Clipping|Saturation', {clip:.35}, 'Large peaks stop abruptly at the same voltage limit. Smaller deflections are preserved.'],
+  gain: ['Calibration error|Gain error|Incorrect calibration', {gainError:.5}, 'The entire waveform is half as tall on the same grid, with preserved timing.'],
+  high: ['High-pass distortion|High pass|High pass filter', {highPass:3}, 'The baseline swings after sharp deflections, altering the apparent ST segment.'],
+  low: ['Low-pass smoothing|Low pass|Low pass filter', {lowPass:8}, 'QRS peaks are rounded and delayed, with a loss of fine detail.'],
+};
+
 // Each entry gives a preset and acceptable short answers, separated by |.
 const quizBank = {
   Rhythm: {
@@ -5889,6 +5952,7 @@ const quizBank = {
     'stemi-anterior': 'Anterior STEMI', 'stemi-lateral': 'Lateral STEMI', brugada1: 'Brugada type 1', brugada2: 'Brugada type 2',
   },
   'Full interpretation': ['normal', 'avb1', 'rbbb', 'lbbb', 'wpw', 'lqts'],
+  Artefacts: Object.fromEntries(Object.entries(artefactCases).map(([id,[answer]])=>[id,answer])),
 };
 const quizTopics = Object.keys(quizBank);
 const quizShuffle = (items, random) => {
@@ -5922,8 +5986,10 @@ function quizAxis(value) {
 
 function quizQuestion(card, advanced, random = Math.random) {
   const { topic, id, seed } = card;
-  const preset = getPreset(id);
-  const ecg = generateECG({ ...preset.spec, seed });
+  const artefact = topic === 'Artefacts' && artefactCases[id];
+  const preset = getPreset(artefact ? 'normal' : id);
+  const spec = artefact ? {noise:false,seed,duration:6} : { ...preset.spec, seed };
+  const ecg = generateECG(artefact ? {...spec,recording:artefact[1]} : spec);
   const m = ecg.measurements, fields = [];
   function choice(prompt, accepted, options) {
     const answers = accepted.split('|');
@@ -5951,6 +6017,7 @@ function quizQuestion(card, advanced, random = Math.random) {
     const bank = quizBank[topic];
     choice(`Identify: ${topic}`, bank[id], Object.values(bank).map(s => s.split('|')[0]));
   }
+  if (artefact) return { card, fields, ecg, reference:generateECG(spec), explanation:artefact[2] };
   return { card, fields, ecg, explanation: preset.summary || preset.name };
 }
 
@@ -5984,7 +6051,12 @@ function quizTool({ root, download }) {
   try { history = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* session only */ }
   let questions, results, index, immediate, typed, deadline, timer;
   const answer = q => q.fields.map(f => `${f.prompt}: ${f.answers[0]}`).join(' · ');
-  const paper = q => renderSVG(q.ecg, { header: false, footer: false, title: 'Practice ECG', measurements: false });
+  function paper(q) {
+    const options = { header:false, footer:false, title:'Practice ECG', measurements:false };
+    if (!q.reference) return renderSVG(q.ecg,options);
+    const strip = { ...options, layout:'strip', stripLeads:['II','V2','V5'] };
+    return `<b>Clean reference</b>${renderSVG(q.reference,strip)}<b>Recorded signal · identify the simulated change</b>${renderSVG(q.ecg,strip)}`;
+  }
   function setup() {
     clearInterval(timer);
     root.innerHTML = `<h3>Practice or take an exam</h3><div class="toolrow">
@@ -6941,10 +7013,12 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
     <div class="toolrow"><label ${group === 'recording' ? 'hidden' : ''}><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
     <button id="previewSettings">Preview</button><button id="applySettings" class="primary">Apply to generator</button>
     <button id="resetSettings">Clear settings</button></div>
-    <output id="settingsStatus" role="status"></output><div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
+    <output id="settingsStatus" role="status"></output><div id="previewControls" class="toolrow"></div>
+    <div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
   let result;
   function invalidate() {
     result = null; get('applySettings').disabled = true;
+    get('previewControls').replaceChildren();
     get('settingsPaper').replaceChildren(); get('settingsInfo').replaceChildren();
     get('settingsStatus').textContent = 'Preview to check the updated settings.';
   }
@@ -6972,9 +7046,28 @@ function settingsTool({root,ecg,applySpec}, group, fields, help) {
       if (group === 'recording') {
         const start = Math.max(0,Math.min(result.duration-10,(settings.start || 0)-1));
         const offset = Math.floor(start*result.fs);
-        const leads = Object.fromEntries(LEADS.map(l => [l,result.leads[l].subarray(offset)]));
-        get('settingsStatus').textContent += ` · Preview from ${start.toFixed(2)} s`;
-        toolPaper(get('settingsPaper'),{...result,leads},{layout:'strip',stripLeads:LEADS,duration:Math.min(10,result.duration)});
+        const clean = generateECG({...result.spec,recording:undefined,noise:false});
+        const duration = Math.min(10,result.duration);
+        get('settingsStatus').textContent += ` · ${start.toFixed(2)}–${(start+duration).toFixed(2)} s`;
+        get('previewControls').innerHTML = `<label>Compare <select id="recordingView"><option>Recorded</option><option>Clean reference</option></select></label>
+          <label>Lead <select id="recordingLead"><option>All</option>${LEADS.map(l=>`<option>${l}</option>`).join('')}</select></label>
+          <span id="signalChange"></span>`;
+        const redraw = () => {
+          const source = get('recordingView').selectedIndex ? clean : result;
+          const selected = get('recordingLead').value, stripLeads = selected === 'All' ? LEADS : [selected];
+          const leads = {};
+          let maxDiff = 0;
+          for (const l of stripLeads) {
+            leads[l] = source.leads[l].subarray(offset);
+            for (let i=offset;i<Math.min(result.leads[l].length,offset+duration*result.fs);i++) {
+              maxDiff = Math.max(maxDiff,Math.abs(result.leads[l][i]-clean.leads[l][i]));
+            }
+          }
+          get('signalChange').textContent = `Peak difference ${maxDiff.toFixed(3)} mV · 25 mm/s · 10 mm/mV`;
+          toolPaper(get('settingsPaper'),{...source,leads},{layout:'strip',stripLeads,duration,footer:false});
+        };
+        get('recordingView').onchange = get('recordingLead').onchange = redraw;
+        redraw();
       } else {
         toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
       }
@@ -7014,7 +7107,7 @@ function physiologyTool(ctx) {
 
 function artefactTool(ctx) {
   settingsTool(ctx,'recording',recordingFields,
-    'Choose a fault and its electrode, movement, or a chest placement error. Start and end apply to contact and movement only. Blank times use the entire recording. Model measurements describe the underlying heart. Preview shows up to 10 seconds.');
+    'Choose a fault and its electrode together. Times apply to contact and movement only. Gain and baseline changes precede clipping and filtering. Try high-pass 2 Hz to see ST distortion. Compare up to 10 seconds with the same rhythm without noise or recording effects. Apply always uses the recorded signal.');
 }
 
 // ---- web/app.js

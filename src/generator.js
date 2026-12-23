@@ -9,7 +9,7 @@ import { checkSpec } from './validate.js';
 import { renderPlaced, project } from './synth.js';
 import { addContinuous, addSpikes, addArtifacts } from './continuous.js';
 import { profileInput, orientComponents, dynamicHeart } from './phys-profile.js';
-import { chestPlacement, disturbRecording } from './phys-recording.js';
+import { chestPlacement, disturbRecording, recordingChain } from './phys-recording.js';
 
 export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
 
@@ -123,6 +123,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
     disturbRecording(leads,spec.recording,fs,seed);
   }
   leads = applyLeadReversal(leads, spec.leadReversal);
+  if (spec.recording) recordingChain(leads,spec.recording,fs);
 
   const measurements = measure(sim, beats, duration, projection, spec.leadReversal, spec.physiology);
   const ecg = { leads, fs, duration, seed, sim, beats, measurements, spec };

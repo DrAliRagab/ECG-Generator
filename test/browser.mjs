@@ -172,6 +172,16 @@ function checkApp(presets) {
   check(el('#nextQuiz') && el('#submitQuiz').disabled, 'immediate feedback once');
   el('#nextQuiz').click();
   check(el('#retryQuiz') && localStorage.getItem('ecg.review.v1'), 'store due dates');
+  el('#newQuiz').click();
+  change('#topic','Artefacts');
+  change('#format','Free text');
+  change('#questionCount',1);
+  el('#startQuiz').click();
+  check(document.querySelectorAll('#toolBody svg').length===2 && !el('#toolBody').textContent.includes('Hz'),'blind artefact pair');
+  el('#printQuestions').click();
+  check(saved['exam.html'].includes('Clean reference') && !/tremor|CPR|intermittent|electrode pop|Hz/i.test(saved['exam.html']),'blind artefact download');
+  el('#submitQuiz').click();
+  check(el('#outcome').textContent.includes('Identify: Artefacts'),'artefact feedback');
   el('#closeTool').click();
   // Run a few monitor frames at exact clock times, including pause and teardown.
   const raf = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
@@ -305,9 +315,19 @@ function checkApp(presets) {
   change('#param-start',1);
   el('#previewSettings').click();
   check(el('#settingsPaper svg') && !el('#applySettings').disabled,'electrode fault preview');
+  change('#param-highPass',2);
+  change('#param-lowPass',1);
+  el('#previewSettings').click();
+  check(el('#applySettings').disabled && el('#settingsStatus').textContent.includes('cutoff'),'invalid filter band');
+  change('#param-lowPass',35);
+  el('#previewSettings').click();
+  change('#recordingLead','V4');
+  const noisyTrace = el('#settingsPaper svg').innerHTML;
+  change('#recordingView','Clean reference');
+  check(el('#settingsPaper svg').innerHTML!==noisyTrace && el('#signalChange').textContent.includes('Peak difference'),'clean comparison');
   el('#applySettings').click();
   const applied = JSON.parse(el('#json').value);
-  check(applied.recording.electrode === 'V4' && applied.physiology.age === 'neonatal','combined settings');
+  check(applied.recording.electrode === 'V4' && applied.physiology.age === 'neonatal' && applied.recording.highPass===2,'combined settings');
   select('normal');
 }
 

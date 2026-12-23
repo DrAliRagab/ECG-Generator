@@ -50,3 +50,17 @@ Example: `{ "seed": 7, "noise": false, "recording": { "contact": "intermittent",
 - `electrode`: RA, LA and LL changes propagate through the limb differences and chest reference. A V1–V6 fault affects that channel. RL reference loss adds residual common-mode interference to all channels, so limb identities can fail.
 - `movement`: `CPR` adds a non-sinusoidal disturbance at about 110 compressions/min, `transport` combines slow shifts, vibration and jolts, and `Parkinsonian tremor` adds an asymmetric, modulated 5 Hz limb disturbance. The appearance cannot establish a cause in a real tracing.
 - `placement` affects the full recording: `V3-V4 swap`, `V5-V6 swap`, `V4 too lateral` or `V5 too medial`. Displacement mixes 65% of the adjacent channel. These changes precede contact faults and cable reversals. The vector display uses the corresponding mixed or exchanged projection.
+
+## Calibration and filter distortion
+
+Example: `{ "seed": 7, "recording": { "gainError": 1.5, "offset": 0.25, "clip": 1, "highPass": 2, "lowPass": 35 } }`.
+
+After the electrode and cable effects, each sample passes through the following optional stages:
+
+1. Multiply the signal by `gainError` (0.1–4, default 1). The printed grid and calibration pulse retain their nominal scale.
+2. Add `offset` (−10 to 10 mV, default 0). Limit the result to ±`clip` (0.05–10 mV, disabled by default). A large offset can saturate an entire channel.
+3. Apply `highPass` (0.01–20 Hz), then `lowPass` (1–500 Hz). Each is an optional first-order causal Butterworth section initialized at the first sample. The low-pass cutoff must exceed the high-pass cutoff and stay below half the sampling rate. Filtered samples can overshoot the input limits. Without these options the default footer is a nominal label only.
+
+In **Artefacts**, choose a lead and switch between **Recorded** and **Clean reference**. The reference retains the seed, physiology and `leadReversal` but omits `noise` and `recording`. Peak difference is the largest absolute sample difference over the displayed time and leads. For an isolated filter comparison, disable ordinary noise and leave all other effects blank. Increasing the high-pass cutoff can displace the ST segment; a low low-pass cutoff blunts the QRS. Model markers still describe the underlying events.
+
+In **Quiz → Artefacts**, compare II, V2 and V5 with the same leads on a clean reference. Foundation covers pops, loose contacts, compressions and tremor. Advanced adds disconnection, transport, clipping, gain and two filter examples. Cases ask which effect was simulated. Several effects can look alike in practice.

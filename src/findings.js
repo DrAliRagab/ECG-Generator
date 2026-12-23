@@ -326,6 +326,11 @@ export function describeTracing(ecg) {
     if (placement) items.push(`Chest placement: ${placement}`);
     if (contact) items.push(`${electrode} contact: ${contact} (${start}–${end} s)`);
     if (movement) items.push(`${movement} artefact (${start}–${end} s)`);
+    if (recording.gainError) items.push(`Input calibration ×${recording.gainError} (paper scale unchanged)`);
+    if (recording.offset) items.push(`Baseline offset ${recording.offset} mV`);
+    if (recording.clip) items.push(`Input clipping at ±${recording.clip} mV`);
+    if (recording.highPass) items.push(`High-pass filter ${recording.highPass} Hz`);
+    if (recording.lowPass) items.push(`Low-pass filter ${recording.lowPass} Hz`);
     if (items.length) result[result.length-1].groups.push({name:'Recording effects',items});
   }
   const noise = ecg.spec && ecg.spec.noise;

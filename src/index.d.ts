@@ -13,6 +13,8 @@ export interface ECGSpec {
     electrode?: 'RA' | 'LA' | 'LL' | 'RL' | 'V1' | 'V2' | 'V3' | 'V4' | 'V5' | 'V6';
     movement?: 'CPR' | 'transport' | 'Parkinsonian tremor';
     start?: number; end?: number;
+    gainError?: number; offset?: number; clip?: number;
+    highPass?: number; lowPass?: number;
     placement?: 'V3-V4 swap' | 'V5-V6 swap' | 'V4 too lateral' | 'V5 too medial';
   };
   physiology?: {

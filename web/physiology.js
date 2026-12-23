@@ -14,10 +14,12 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
     <div class="toolrow"><label ${group === 'recording' ? 'hidden' : ''}><input id="freshCase" type="checkbox"> Start from profile defaults (replace current case)</label>
     <button id="previewSettings">Preview</button><button id="applySettings" class="primary">Apply to generator</button>
     <button id="resetSettings">Clear settings</button></div>
-    <output id="settingsStatus" role="status"></output><div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
+    <output id="settingsStatus" role="status"></output><div id="previewControls" class="toolrow"></div>
+    <div class="sheet" id="settingsPaper"></div><div id="settingsInfo"></div>`;
   let result;
   function invalidate() {
     result = null; get('applySettings').disabled = true;
+    get('previewControls').replaceChildren();
     get('settingsPaper').replaceChildren(); get('settingsInfo').replaceChildren();
     get('settingsStatus').textContent = 'Preview to check the updated settings.';
   }
@@ -45,9 +47,28 @@ export function settingsTool({root,ecg,applySpec}, group, fields, help) {
       if (group === 'recording') {
         const start = Math.max(0,Math.min(result.duration-10,(settings.start || 0)-1));
         const offset = Math.floor(start*result.fs);
-        const leads = Object.fromEntries(LEADS.map(l => [l,result.leads[l].subarray(offset)]));
-        get('settingsStatus').textContent += ` · Preview from ${start.toFixed(2)} s`;
-        toolPaper(get('settingsPaper'),{...result,leads},{layout:'strip',stripLeads:LEADS,duration:Math.min(10,result.duration)});
+        const clean = generateECG({...result.spec,recording:undefined,noise:false});
+        const duration = Math.min(10,result.duration);
+        get('settingsStatus').textContent += ` · ${start.toFixed(2)}–${(start+duration).toFixed(2)} s`;
+        get('previewControls').innerHTML = `<label>Compare <select id="recordingView"><option>Recorded</option><option>Clean reference</option></select></label>
+          <label>Lead <select id="recordingLead"><option>All</option>${LEADS.map(l=>`<option>${l}</option>`).join('')}</select></label>
+          <span id="signalChange"></span>`;
+        const redraw = () => {
+          const source = get('recordingView').selectedIndex ? clean : result;
+          const selected = get('recordingLead').value, stripLeads = selected === 'All' ? LEADS : [selected];
+          const leads = {};
+          let maxDiff = 0;
+          for (const l of stripLeads) {
+            leads[l] = source.leads[l].subarray(offset);
+            for (let i=offset;i<Math.min(result.leads[l].length,offset+duration*result.fs);i++) {
+              maxDiff = Math.max(maxDiff,Math.abs(result.leads[l][i]-clean.leads[l][i]));
+            }
+          }
+          get('signalChange').textContent = `Peak difference ${maxDiff.toFixed(3)} mV · 25 mm/s · 10 mm/mV`;
+          toolPaper(get('settingsPaper'),{...source,leads},{layout:'strip',stripLeads,duration,footer:false});
+        };
+        get('recordingView').onchange = get('recordingLead').onchange = redraw;
+        redraw();
       } else {
         toolPaper(get('settingsPaper'),result,{layout:'strip',stripLeads:['II','V1','V5'],duration:Math.min(10,result.duration)});
       }
@@ -87,5 +108,5 @@ export function physiologyTool(ctx) {
 
 export function artefactTool(ctx) {
   settingsTool(ctx,'recording',recordingFields,
-    'Choose a fault and its electrode, movement, or a chest placement error. Start and end apply to contact and movement only. Blank times use the entire recording. Model measurements describe the underlying heart. Preview shows up to 10 seconds.');
+    'Choose a fault and its electrode together. Times apply to contact and movement only. Gain and baseline changes precede clipping and filtering. Try high-pass 2 Hz to see ST distortion. Compare up to 10 seconds with the same rhythm without noise or recording effects. Apply always uses the recorded signal.');
 }

@@ -1,6 +1,20 @@
 import { getPreset } from './presets.js';
 import { generateECG } from './generator.js';
 
+// Paired recordings keep rhythm, scale and seed fixed across each question.
+const artefactCases = {
+  pop: ['Electrode pop|Pop', {contact:'pop',electrode:'V2',start:2}, 'V2 jumps abruptly and then returns exponentially to baseline.'],
+  loose: ['Intermittent contact|Loose electrode', {contact:'intermittent',electrode:'V5'}, 'V5 repeatedly loses its ECG signal and recovers while the other channels continue.'],
+  compression: ['CPR artefact|CPR|Compressions', {movement:'CPR'}, 'A large repetitive deflection at about 110 per minute crosses several leads independently of the QRS.'],
+  tremor: ['Rest tremor|Tremor|Parkinsonian tremor', {movement:'Parkinsonian tremor'}, 'Oscillations near 5 Hz wax and wane and are stronger in II than in the chest channels.'],
+  open: ['Electrode disconnection|Disconnected electrode|Disconnection', {contact:'disconnected',electrode:'V2',start:1}, 'V2 loses its cardiac signal and stays noisy while the other leads continue.'],
+  travel: ['Transport motion|Transport|Movement', {movement:'transport'}, 'Slow baseline shifts, vibration and irregular jolts appear together across channels.'],
+  saturation: ['Clipping|Saturation', {clip:.35}, 'Large peaks stop abruptly at the same voltage limit. Smaller deflections are preserved.'],
+  gain: ['Calibration error|Gain error|Incorrect calibration', {gainError:.5}, 'The entire waveform is half as tall on the same grid, with preserved timing.'],
+  high: ['High-pass distortion|High pass|High pass filter', {highPass:3}, 'The baseline swings after sharp deflections, altering the apparent ST segment.'],
+  low: ['Low-pass smoothing|Low pass|Low pass filter', {lowPass:8}, 'QRS peaks are rounded and delayed, with a loss of fine detail.'],
+};
+
 // Each entry gives a preset and acceptable short answers, separated by |.
 const quizBank = {
   Rhythm: {
@@ -34,6 +48,7 @@ const quizBank = {
     'stemi-anterior': 'Anterior STEMI', 'stemi-lateral': 'Lateral STEMI', brugada1: 'Brugada type 1', brugada2: 'Brugada type 2',
   },
   'Full interpretation': ['normal', 'avb1', 'rbbb', 'lbbb', 'wpw', 'lqts'],
+  Artefacts: Object.fromEntries(Object.entries(artefactCases).map(([id,[answer]])=>[id,answer])),
 };
 export const quizTopics = Object.keys(quizBank);
 const quizShuffle = (items, random) => {
@@ -67,8 +82,10 @@ function quizAxis(value) {
 
 export function quizQuestion(card, advanced, random = Math.random) {
   const { topic, id, seed } = card;
-  const preset = getPreset(id);
-  const ecg = generateECG({ ...preset.spec, seed });
+  const artefact = topic === 'Artefacts' && artefactCases[id];
+  const preset = getPreset(artefact ? 'normal' : id);
+  const spec = artefact ? {noise:false,seed,duration:6} : { ...preset.spec, seed };
+  const ecg = generateECG(artefact ? {...spec,recording:artefact[1]} : spec);
   const m = ecg.measurements, fields = [];
   function choice(prompt, accepted, options) {
     const answers = accepted.split('|');
@@ -96,6 +113,7 @@ export function quizQuestion(card, advanced, random = Math.random) {
     const bank = quizBank[topic];
     choice(`Identify: ${topic}`, bank[id], Object.values(bank).map(s => s.split('|')[0]));
   }
+  if (artefact) return { card, fields, ecg, reference:generateECG(spec), explanation:artefact[2] };
   return { card, fields, ecg, explanation: preset.summary || preset.name };
 }
 
