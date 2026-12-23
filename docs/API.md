@@ -139,7 +139,7 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
 }
 ```
 
-Ectopy timing: `coupling` ≤ 2 is a fraction of the basic cycle (sinus or paced cycle length) and never falls inside the preceding T wave; a value > 2 is milliseconds and is taken literally (use it for R-on-T). Random ectopy and sinus pauses are forced once if chance has not produced one by the middle of the strip, so a preset always shows what it is named after; set `"ensure": false` on the rule (or on `pause`) for purely random behaviour.
+Ectopy timing: `coupling` ≤ 2 is a fraction of the basic cycle (sinus or paced cycle length) and never falls inside the preceding T wave; a value > 2 is milliseconds and is taken literally (use it for R-on-T). The simulator tries to show random ectopy and sinus pauses by the middle of each segment. For PVCs with multiple listed foci it targets at least two distinct visible origins. Very short strips, refractoriness and competing rhythms can prevent this. The findings list observed PVC origins. Set `"ensure": false` on the rule (or on `pause`) for purely random behaviour.
 
 Ventricular foci (for PVCs, VT and escape): `RVOT`, `RV-apex`, `RV-free-wall`, `LVOT`, `LV-apex`, `LV-lateral`, `LV-posterior-fascicle`, `LV-anterior-fascicle`, `septal`, `biventricular`, or a custom `{ "axis": deg, "anterior": deg, "width": ms }`.
 

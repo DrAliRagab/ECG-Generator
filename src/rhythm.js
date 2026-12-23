@@ -150,6 +150,7 @@ export function simulate(spec, rng) {
     segIndex: -1,
     vaRetro: null,
     shown: new Set(),  // random ectopy / pause rules that have already produced a visible event
+    fociSeen: new Map(), // distinct PVC origins successfully activated in this segment
   };
 
   // Random phenomena (PVCs, PACs, sinus pauses) are drawn per beat, so a short strip can by chance
@@ -402,23 +403,22 @@ export function simulate(spec, rng) {
       // tracing (or leave no room for the next normal beat) is not started
       if ((rule.pattern === 'run' || rule.pattern === 'nsvt') && t + coupling <= duration &&
         t + coupling + (rule.runLength ?? 5) * 60 / (rule.runRate ?? 160) + 1.6 * basicCycle(seg) > duration) continue;
-      if (t + coupling >= 0 && t + coupling <= duration) st.shown.add(rule);
       const n = rule.pattern === 'couplet' ? 2 : rule.pattern === 'run' || rule.pattern === 'nsvt' ? (rule.runLength ?? 5) : 1;
       const runRR = 60 / (rule.runRate ?? 160);
       const foci = Array.isArray(rule.focus) ? rule.focus : [rule.focus || 'RVOT'];
+      const planned = new Set(st.fociSeen.get(rule));
       for (let i = 0; i < n; i++) {
         // multifocal: every listed focus is shown once before any repeats, so a short tracing really
         // contains each of the morphologies it is described as having
         let focus = foci[0];
         if (rule.multifocal || foci.length > 1) {
-          const seen = (st.fociSeen ||= new Map());
-          if (!seen.has(rule)) seen.set(rule, new Set());
           const pick = foci[Math.floor(rng() * foci.length)];
-          const unseen = foci.filter((f) => !seen.get(rule).has(f));
+          const unseen = foci.filter((f) => !planned.has(f));
           focus = unseen.length ? unseen[0] : pick;
-          if (t + coupling + i * runRR >= 0) seen.get(rule).add(focus);
+          if (t + coupling + i * runRR >= 0) planned.add(focus);
         }
         pendingV.push({
+          rule, segment: seg.index,
           t: t + coupling + i * runRR,
           kind: rule.type === 'PJC' ? 'junctional' : 'ventricular',
           focus,
@@ -458,6 +458,8 @@ export function simulate(spec, rng) {
       // entering a new segment: (re)initialise mechanism timers
       const firstSeg = st.segIndex === undefined || st.segIndex === null || st.segIndex < 0;
       st.segIndex = seg.index;
+      st.shown.clear();
+      st.fociSeen.clear();
       st.flutterNext = a.mechanism === 'flutter' ? t : null;
       st.fibNext = a.mechanism === 'fibrillation' ? t : null;
       const ov = r.ventricular.mechanism;
@@ -637,6 +639,16 @@ export function simulate(spec, rng) {
         if (kind === 'ventricular') extra.ectopic = true;
         if (p.kind === 'junctional') extra.ectopic = true; // premature junctional complex
         const done = ventDepol(t, kind, extra);
+        // A scheduled impulse may be blocked, outside the recording or in another
+        // segment. Only visible activations count towards the teaching target.
+        if (done && p.rule && p.segment === seg.index && t >= 0 && t < duration) {
+          done.ectopyIndex = r.ectopy.indexOf(p.rule);
+          const seen = st.fociSeen.get(p.rule) || new Set();
+          seen.add(p.focus);
+          st.fociSeen.set(p.rule, seen);
+          const multi = p.rule.type === 'PVC' && Array.isArray(p.rule.focus) && new Set(p.rule.focus).size > 1;
+          if (!multi || seen.size >= 2) st.shown.add(p.rule);
+        }
         // an impulse that reaches refractory ventricles did not conduct: keep it out of the PR statistics
         if (!done && p.atrialRef) p.atrialRef.conducted = false;
       }

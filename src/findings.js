@@ -155,7 +155,7 @@ function fdRhythm(r, heart, m, single, ev) {
   }
 
   // ectopy
-  for (const e of r.ectopy || []) {
+  for (const [index, e] of (r.ectopy || []).entries()) {
     const type = { PVC: 'Premature ventricular complexes', PAC: 'Premature atrial complexes', PJC: 'Premature junctional complexes' }[e.type] || e.type;
     const pat = { bigeminy: 'in bigeminy', trigeminy: 'in trigeminy', quadrigeminy: 'in quadrigeminy', couplet: 'as couplets', run: 'with short runs', random: '(scattered)' }[e.pattern] || '';
     let extra = '';
@@ -165,8 +165,13 @@ function fdRhythm(r, heart, m, single, ev) {
       if (ev.aberrantN && ev.aberrantN < ev.pacConducted) extra += `, ${ev.aberrantN} of them conducted with RBBB-type aberrancy`;
       else if (e.aberrancy === true || ev.aberrantN) extra += ', conducted with RBBB-type aberrancy';
     }
-    const multi = e.multifocal || Array.isArray(e.focus);
-    out.push(`${multi ? 'Multifocal ' + type.toLowerCase() : type} ${pat}${extra}${e.type === 'PVC' && e.focus ? `; origin${multi ? 's' : ''} ${FD_FOCUS(e.focus)}` : ''}`.replace(/\s+;/, ';'));
+    if (e.type === 'PVC') {
+      const origins = [...new Set(ev.pvcs.filter((v) => v.ectopyIndex === index).map((v) => v.focus))];
+      if (!origins.length) { out.push('No PVC visible in this interval'); continue; }
+      const multi = origins.length > 1;
+      if (!multi && (e.multifocal || e.focus?.length > 1 && Array.isArray(e.focus))) extra = '; only one origin visible';
+      out.push(`${multi ? 'Multifocal ' + type.toLowerCase() : type} ${pat}${extra}; origin${multi ? 's' : ''} ${FD_FOCUS(origins)}`.replace(/\s+;/, ';'));
+    } else out.push(`${type} ${pat}${extra}`.trim());
   }
 
   // pacing
@@ -247,6 +252,7 @@ export function describeTracing(ecg) {
     const atr = ((ecg.sim && ecg.sim.atrial) || []).filter(inWin);
     const ven = ((ecg.sim && ecg.sim.ventricular) || []).filter(inWin);
     const ev = {
+      pvcs: ven.filter((v) => v.kind === 'ventricular' && v.ectopic),
       pacBlocked: atr.filter((a) => a.kind === 'pac' && a.conducted === false).length,
       pacConducted: atr.filter((a) => a.kind === 'pac' && a.conducted !== false).length,
       aberrant: ven.some((v) => v.kind === 'aberrant'),

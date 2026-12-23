@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createECG, renderReportHTML } from '../src/index.js';
+import { createECG, renderReportHTML, generateECG, getPreset, describeTracing } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
 
 test('case identity follows the edited spec across SVG and report exports', () => {
@@ -19,4 +19,36 @@ test('case identity follows the edited spec across SVG and report exports', () =
   }
   assert.match(html, /Atrial fibrillation/);
   assert.match(createECG({ preset: 'normal', spec, title: 'Case 4' }).svg, /<title>Case 4<\/title>/);
+});
+
+const visiblePVCs = (ecg) => ecg.sim.ventricular.filter((v) =>
+  v.kind === 'ventricular' && v.ectopic && v.t >= 0 && v.t < ecg.duration);
+const findings = (ecg) => describeTracing(ecg).flatMap((s) => s.groups.flatMap((g) => g.items)).join(' ');
+
+test('multifocal PVCs: visible distinct foci for seeds 1–100, including 18, 21, 29', () => {
+  const spec = getPreset('pvc-multifocal').spec;
+  for (let seed = 1; seed <= 100; seed++) {
+    const ecg = generateECG({ ...spec, seed });
+    const origins = new Set(visiblePVCs(ecg).map((v) => v.focus));
+    assert.ok(origins.size >= 2, `seed ${seed} only showed ${[...origins]}`);
+    assert.match(findings(ecg), /Multifocal premature ventricular/);
+    assert.equal(findings(ecg).includes('lateral'), origins.has('LV-lateral'));
+    if ([18, 21, 29].includes(seed)) {
+      assert.deepEqual(generateECG({ ...spec, seed }).leads, ecg.leads);
+    }
+  }
+});
+
+test('PVC descriptions use observed beats, including short, disabled and segmented cases', () => {
+  const rule = getPreset('pvc-multifocal').spec.rhythm.ectopy[0];
+  const make = (changes, spec = {}) => generateECG({ seed: 18, ...spec, rhythm: { ectopy: [{ ...rule, ...changes }] } });
+  for (const e of [make({ probability: 0 }), make({ probability: 1e-10, ensure: false }), make({}, { duration: 0.5 })]) {
+    assert.ok(visiblePVCs(e).length < 2);
+    assert.doesNotMatch(findings(e), /Multifocal|left ventricle/i);
+    assert.match(findings(e), /only one|no PVC/i);
+  }
+  const single = make({ focus: 'RVOT', multifocal: false });
+  assert.doesNotMatch(findings(single), /Multifocal/);
+  const seg = make({ probability: 1e-10 }, { duration: 20, segments: [{ duration: 10 }, { duration: 10 }] });
+  for (const i of [0, 1]) assert.ok(new Set(visiblePVCs(seg).filter((v) => v.seg === i).map((v) => v.focus)).size >= 2);
 });
