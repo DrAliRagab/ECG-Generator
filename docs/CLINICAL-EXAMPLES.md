@@ -162,7 +162,10 @@ import { createECG, PRESETS } from 'ecg-generator';
 
 const pool = PRESETS.filter((p) => ['AV block', 'Atrial'].includes(p.category));
 const quiz = pool.slice(0, 10).map((p, i) => {
-  const { svg, ecg } = createECG({ preset: p.id, seed: 1000 + i, title: `ECG ${i + 1}` });
+  const { svg, ecg } = createECG({
+    preset: p.id, seed: 1000 + i, title: `ECG ${i + 1}`,
+    notes: false, measurements: false,
+  });
   const m = ecg.measurements;
   return {
     svg,
@@ -171,7 +174,7 @@ const quiz = pool.slice(0, 10).map((p, i) => {
 });
 ```
 
-Use a different seed for each learner or each attempt to get a new tracing of the same diagnosis. Pass `title` to hide the diagnosis on the printout. `ecg.sim` lists every atrial and ventricular event (for example which beats were PVCs) for more detailed keys.
+Give learners only the `svg` files, named by question number. Keep `answer` and the full PDF/HTML reports for the instructor. A neutral title, `notes: false` and `measurements: false` together hide the diagnosis, reference links and measured values. Use a different seed for each learner or attempt. `ecg.sim` lists every atrial and ventricular event (for example which beats were PVCs) for more detailed keys.
 
 ## Clinical review of a teaching set
 
