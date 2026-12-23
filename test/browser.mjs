@@ -79,6 +79,33 @@ function checkApp(presets) {
     apply(report.querySelector('pre').textContent);
     check(el('#ecg svg').innerHTML === tracing && title() === 'Normal sinus rhythm', 'replay HTML JSON');
   }
+  const tool = name => [...document.querySelectorAll('#toolButtons button')].find(b => b.textContent === name).click();
+  const change = (selector, value, event = 'change') => {
+    el(selector).value = value;
+    el(selector).dispatchEvent(new Event(event, { bubbles: true }));
+  };
+  const point = (svg, type, x, y) => {
+    const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
+    svg.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y }));
+  };
+  tool('Measure');
+  change('#zoom', 200, 'input');
+  const drag = () => {
+    point(el('#measureSheet svg'), 'pointerdown', 25, 20);
+    point(el('#measureSheet svg'), 'pointerup', 50, 30);
+  };
+  drag();
+  el('#march').click();
+  el('#model').click();
+  check(/1000 ms.*1.00 mV.*60 bpm.*Model/.test(el('#reading').textContent), 'zoomed calipers: ' + el('#reading').textContent);
+  change('#interval', 'Arrow');
+  drag();
+  change('#annotations input', '<unsafe>', 'input');
+  check(!el('#measureSheet unsafe') && el('#measureSheet').textContent.includes('<unsafe>'), 'safe annotations');
+  el('#closeTool').click();
+  tool('Measure');
+  check(!el('#annotations input') && !el('#reading').textContent, 'clean tool state');
+  el('#closeTool').click();
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));

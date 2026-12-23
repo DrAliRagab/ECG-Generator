@@ -68,6 +68,19 @@
   main.collapsed { grid-template-columns: 1fr; }
   main.collapsed > aside { display:none; }
   .tgroup { display:inline-flex; align-items:center; gap:8px; }
+  .toolrow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
+  .toolrow[hidden] { display:none }
+  #training { width:min(96vw,1500px); max-width:none; max-height:95dvh; padding:0 16px 16px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--ink); }
+  #training::backdrop { background:#10131bcc }
+  #training h2 { font-size:17px; margin:0 auto 0 0 }
+  #training .toolhead { position:sticky; top:0; background:var(--bg); padding:10px 0; margin:0; border-bottom:1px solid var(--line); z-index:2 }
+  #training label { display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap }
+  #training :is(select,input) { width:auto; max-width:100% }
+  #training input[type=number] { width:95px }
+  #training output { display:block; font-weight:600; min-height:2em; font-variant-numeric:tabular-nums }
+  .sheet { max-height:62dvh; overflow:auto; box-shadow:0 1px 4px var(--shadow); margin-bottom:12px }
+  .sheet svg { display:block; width:100%; height:auto; user-select:none }
+  #training button:hover, #toolButtons button:hover { border-color:var(--accent) }
   #scrim { display:none; }
   /* Phones and tablets: the ECG first; the controls slide in from the left as a drawer */
   @media (max-width: 900px) {
@@ -310,10 +323,15 @@
     </span>
     <span class="meta" id="meta"></span>
   </div>
+  <nav class="toolrow" id="toolButtons" aria-label="Teaching tools"></nav>
   <div id="ecg"></div>
   <div id="about" hidden></div>
 </section>
 </main>
+<dialog id="training" aria-labelledby="toolTitle">
+  <div class="toolrow toolhead"><h2 id="toolTitle"></h2><span>Synthetic · Education only</span><button id="closeTool">Close</button></div>
+  <div id="toolBody"></div>
+</dialog>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

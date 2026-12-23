@@ -279,6 +279,8 @@ export function renderSVG(ecg, opts = {}) {
     out.push(`<polyline points="${cx},${base} ${cx + 1},${base} ${cx + 1},${base - gain} ${cx + 1 + cw},${base - gain} ${cx + 1 + cw},${base} ${cx + calW - 2},${base}" fill="none" stroke="${theme.cal}" stroke-width="${lw}" stroke-linejoin="miter"/>`);
     let x = gx + calW;
     row.forEach((cell, c) => {
+      opts.onCell?.({ ...cell, x, base, speed, gain, top: r ? top : gy,
+        bottom: r === rows.length - 1 ? gy + gridH : top + rowH, right: x + (cell.t1 - cell.t0) * speed });
       const data = leadData(ecg.leads, cell.lead);
       const pts = tracePoints(data, ecg.fs, cell.t0, cell.t1, x, base, speed, gain);
       paths.push(`<polyline points="${pts}" fill="none" stroke="${theme.trace}" stroke-width="${lw}" stroke-linejoin="round" stroke-linecap="round"/>`);

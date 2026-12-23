@@ -2,6 +2,7 @@ import {
   generateECG, renderSVG, renderPDF, renderReportHTML, describeTracing, checkSpec, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
+import { measureTool } from './tools.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -441,6 +442,7 @@ function showAbout(ecg) {
 }
 
 function setExports(enabled) {
+  for (const button of $$('#toolButtons button')) button.disabled = !enabled;
   for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
   const link = $('#btnOpen');
   link.setAttribute('aria-disabled', String(!enabled));
@@ -598,7 +600,37 @@ function applyPreset(p, spec) {
   generate();
 }
 
+function setupTraining() {
+  const dialog = $('#training'), root = $('#toolBody');
+  let cleanup;
+  function close() {
+    cleanup?.();
+    cleanup = null;
+    root.replaceChildren();
+    dialog.close();
+  }
+  function open(name, data) {
+    cleanup?.();
+    root.replaceChildren();
+    $('#toolTitle').textContent = name;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data });
+  }
+  const tools = { Measure: measureTool };
+  for (const name of Object.keys(tools)) {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.onclick = () => open(name);
+    $('#toolButtons').append(button);
+  }
+  $('#closeTool').onclick = close;
+  dialog.oncancel = e => { e.preventDefault(); close(); };
+  dialog.onkeydown = e => e.stopPropagation();
+}
+
 function init() {
+  setupTraining();
   buildPresetSelect();
   setupPresetSearch();
   setupPanelToggle();

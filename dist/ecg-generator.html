@@ -68,6 +68,19 @@
   main.collapsed { grid-template-columns: 1fr; }
   main.collapsed > aside { display:none; }
   .tgroup { display:inline-flex; align-items:center; gap:8px; }
+  .toolrow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
+  .toolrow[hidden] { display:none }
+  #training { width:min(96vw,1500px); max-width:none; max-height:95dvh; padding:0 16px 16px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--ink); }
+  #training::backdrop { background:#10131bcc }
+  #training h2 { font-size:17px; margin:0 auto 0 0 }
+  #training .toolhead { position:sticky; top:0; background:var(--bg); padding:10px 0; margin:0; border-bottom:1px solid var(--line); z-index:2 }
+  #training label { display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap }
+  #training :is(select,input) { width:auto; max-width:100% }
+  #training input[type=number] { width:95px }
+  #training output { display:block; font-weight:600; min-height:2em; font-variant-numeric:tabular-nums }
+  .sheet { max-height:62dvh; overflow:auto; box-shadow:0 1px 4px var(--shadow); margin-bottom:12px }
+  .sheet svg { display:block; width:100%; height:auto; user-select:none }
+  #training button:hover, #toolButtons button:hover { border-color:var(--accent) }
   #scrim { display:none; }
   /* Phones and tablets: the ECG first; the controls slide in from the left as a drawer */
   @media (max-width: 900px) {
@@ -310,10 +323,15 @@
     </span>
     <span class="meta" id="meta"></span>
   </div>
+  <nav class="toolrow" id="toolButtons" aria-label="Teaching tools"></nav>
   <div id="ecg"></div>
   <div id="about" hidden></div>
 </section>
 </main>
+<dialog id="training" aria-labelledby="toolTitle">
+  <div class="toolrow toolhead"><h2 id="toolTitle"></h2><span>Synthetic · Education only</span><button id="closeTool">Close</button></div>
+  <div id="toolBody"></div>
+</dialog>
 <script>
 (() => {
 // ---- src/math.js
@@ -3190,6 +3208,8 @@ function renderSVG(ecg, opts = {}) {
     out.push(`<polyline points="${cx},${base} ${cx + 1},${base} ${cx + 1},${base - gain} ${cx + 1 + cw},${base - gain} ${cx + 1 + cw},${base} ${cx + calW - 2},${base}" fill="none" stroke="${theme.cal}" stroke-width="${lw}" stroke-linejoin="miter"/>`);
     let x = gx + calW;
     row.forEach((cell, c) => {
+      opts.onCell?.({ ...cell, x, base, speed, gain, top: r ? top : gy,
+        bottom: r === rows.length - 1 ? gy + gridH : top + rowH, right: x + (cell.t1 - cell.t0) * speed });
       const data = leadData(ecg.leads, cell.lead);
       const pts = tracePoints(data, ecg.fs, cell.t0, cell.t1, x, base, speed, gain);
       paths.push(`<polyline points="${pts}" fill="none" stroke="${theme.trace}" stroke-width="${lw}" stroke-linejoin="round" stroke-linecap="round"/>`);
@@ -5350,7 +5370,166 @@ function createECG(options = {}) {
   return { svg, ecg, spec, preset };
 }
 
+// ---- src/training-measure.js
+
+
+function paperCell(cells, { x, y }) {
+  return cells.find(c => x >= c.x && x <= c.right && y >= c.top && y < c.bottom);
+}
+
+function calipers(cell, a, b, rr, formula) {
+  const width = Math.abs(b.x - a.x);
+  const height = Math.abs(b.y - a.y);
+  const ms = 1000 * width / cell.speed;
+  return { width, height, ms, mv: height / cell.gain, bpm: ms ? 60000 / ms : null,
+    qtc: ms && rr >= 250 && rr <= 2500 ? correctQT(ms, rr / 1000, formula) : null };
+}
+
+function marchingTicks(cell, a, b) {
+  const step = Math.abs(b - a);
+  if (step < 0.5) return [];
+  const ticks = [];
+  for (let x = a - Math.floor((a - cell.x) / step) * step; x <= cell.right; x += step) ticks.push(x);
+  return ticks;
+}
+
+// ---- web/tools.js
+
+
+
+function toolPaper(container, ecg, opts) {
+  const cells = [];
+  container.innerHTML = renderSVG(ecg, { ...opts, header: false, notes: false, onCell: c => cells.push(c) });
+  const svg = container.firstElementChild;
+  const layer = document.createElementNS(svg.namespaceURI, 'g');
+  svg.append(layer);
+  return { svg, cells, layer };
+}
+
+function paperPoint(svg, e) {
+  return new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+}
+
+function toolText(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+function measureTool({ root, ecg, display, download }) {
+  root.innerHTML = `<div class="toolrow">
+    <label>Tool <select id="interval"><option>RR</option><option>PR</option><option>QRS</option><option>QT</option><option>Voltage</option><option>Arrow</option><option>Pan</option></select></label>
+    <label><input type="checkbox" id="march"> March</label>
+    <label><input type="checkbox" id="model"> Compare with model</label>
+    <label>Zoom <input id="zoom" type="range" min="100" max="600" step="25" value="100"></label>
+    <button id="clearMarks">Clear</button><button id="saveMarks">Annotated SVG</button></div>
+    <div class="toolrow" id="correction" hidden>
+    <label>RR (ms) <input type="number" min="250" max="2500" id="rrInput" placeholder="250–2500"></label>
+    <select aria-label="QT correction" id="correctionMethod"><option>Bazett</option><option>Fridericia</option><option>Hodges</option><option>Framingham</option></select></div>
+    <p>Drag or tap twice within one lead. Measure RR first for QT correction, or enter RR manually. Use Pan when magnified.</p>
+    <output id="reading" aria-live="polite"></output>
+    <div class="sheet" id="measureSheet"></div><div id="annotations"></div>`;
+  const get = id => root.querySelector('#' + id);
+  const sheet = get('measureSheet');
+  const { cells, svg, layer } = toolPaper(sheet, ecg, display);
+  const mode = get('interval'), rr = get('rrInput'), reading = get('reading');
+  const arrows = [];
+  let a, b, cell, drag, pan, editing;
+  const color = display.paperStyle === 'night' || display.theme === 'monitor' ? '#4de0ff' : '#134dba';
+  function draw() {
+    const lines = [];
+    for (const mark of arrows) {
+      const { start, end, label } = mark;
+      const angle = Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+      lines.push(`<path d="M${start.x} ${start.y}L${end.x} ${end.y}"/><path transform="translate(${end.x} ${end.y}) rotate(${angle})" d="M-3 -1.4L0 0L-3 1.4"/>
+        <text x="${start.x}" y="${start.y - 1}" text-anchor="${start.x > svg.viewBox.baseVal.width / 2 ? 'end' : 'start'}" font-size="3.5" fill="${color}" stroke="white" stroke-width=".8" paint-order="stroke">${toolText(label)}</text>`);
+    }
+    reading.textContent = editing ? 'Draw the replacement arrow.' : '';
+    if (a) {
+      const tick = x => `M${x} ${cell.top}V${cell.bottom}`;
+      lines.push(`<path d="${tick(a.x)}"/>`);
+      reading.textContent = `${cell.lead} · Select the second point`;
+      if (b) {
+        const m = calipers(cell, a, b, +rr.value, get('correctionMethod').value.toLowerCase());
+        const kind = mode.value;
+        if (kind === 'RR' && m.ms) rr.value = Math.round(m.ms);
+        let result = `${cell.lead} · ${kind} · ${Math.round(m.ms)} ms (${m.width.toFixed(2)} small squares) · ${m.mv.toFixed(2)} mV (${m.height.toFixed(2)} mm)`;
+        if (kind === 'RR' && m.bpm) result += ` · ${Math.round(m.bpm)} bpm`;
+        if (kind === 'QT') result += m.qtc == null ? ' · QTc needs a nonzero QT and RR 250–2500 ms' : ` · QTc ${Math.round(m.qtc)} ms`;
+        if (get('model').checked) {
+          const ref = ecg.measurements, v = kind === 'RR' ? ref.ventricularRate : ref[kind.toLowerCase()];
+          result += ` · Model reference: ${v == null ? 'unavailable' : v + (kind === 'RR' ? ' bpm' : ' ms')}`;
+        }
+        reading.textContent = result;
+        lines.push(`<path d="${tick(b.x)}M${a.x} ${a.y}H${b.x}V${b.y}H${a.x}" />`);
+        if (get('march').checked) lines.push(`<path stroke-dasharray="1 1" d="${marchingTicks(cell, a.x, b.x).map(tick).join('')}"/>`);
+      }
+    }
+    layer.innerHTML = `<g fill="none" stroke="${color}" stroke-width=".45">${lines.join('')}</g>`;
+  }
+  function list() {
+    get('annotations').replaceChildren();
+    for (const mark of arrows) {
+      const row = document.createElement('div');
+      row.className = 'toolrow';
+      row.innerHTML = '<label>Label <input type="text" maxlength="48"></label><button>Redraw</button><button>Remove</button>';
+      const input = row.querySelector('input');
+      input.value = mark.label;
+      input.oninput = () => { mark.label = input.value; draw(); };
+      row.querySelector('button').onclick = () => { mode.value = 'Arrow'; mode.onchange(); editing = mark; draw(); };
+      row.lastChild.onclick = () => { arrows.splice(arrows.indexOf(mark), 1); editing = null; list(); draw(); };
+      get('annotations').append(row);
+    }
+  }
+  function endpoint(e) {
+    const p = paperPoint(svg, e);
+    if (paperCell(cells, p) !== cell) {
+      b = null; draw(); reading.textContent = 'Choose both points in the same lead and row.'; return;
+    }
+    b = p;
+    if (mode.value === 'Arrow' && e.type === 'pointerup') {
+      if (editing) Object.assign(editing, { start: a, end: b });
+      else arrows.push({ start: a, end: b, label: `Note ${arrows.length + 1}` });
+      editing = a = b = null; list();
+    }
+    draw();
+  }
+  svg.style.touchAction = 'none';
+  svg.onpointerdown = e => {
+    if (e.button !== 0) return;
+    if (svg.hasPointerCapture(e.pointerId) || e.isTrusted) svg.setPointerCapture(e.pointerId);
+    if (mode.value === 'Pan') {
+      pan = [e.clientX + sheet.scrollLeft, e.clientY + sheet.scrollTop]; return;
+    }
+    const p = paperPoint(svg, e);
+    const hit = paperCell(cells, p);
+    if (!hit) return;
+    drag = { x: e.clientX, y: e.clientY, second: a && !b && hit === cell };
+    if (!drag.second) { a = p; b = null; cell = hit; draw(); }
+  };
+  svg.onpointermove = svg.onpointerup = e => {
+    if (pan) sheet.scrollTo(pan[0] - e.clientX, pan[1] - e.clientY);
+    else if (drag && (drag.second || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 2)) endpoint(e);
+    if (e.type === 'pointerup') pan = drag = null;
+  };
+  svg.onpointercancel = () => { pan = drag = null; };
+  mode.onchange = () => {
+    a = b = editing = null;
+    get('correction').hidden = mode.value !== 'QT';
+    svg.style.cursor = mode.value === 'Pan' ? 'grab' : 'crosshair';
+    draw();
+  };
+  mode.onchange();
+  get('clearMarks').onclick = () => { arrows.length = 0; rr.value = ''; list(); mode.onchange(); };
+  get('saveMarks').onclick = () => {
+    const copy = svg.cloneNode(true);
+    copy.removeAttribute('style');
+    download('annotated.svg', new Blob([copy.outerHTML], { type: 'image/svg+xml' }));
+  };
+  get('zoom').oninput = e => { svg.style.width = `${e.target.value}%`; };
+  get('march').onchange = get('model').onchange = rr.oninput = get('correctionMethod').onchange = draw;
+}
+
 // ---- web/app.js
+
 
 
 
@@ -5792,6 +5971,7 @@ function showAbout(ecg) {
 }
 
 function setExports(enabled) {
+  for (const button of $$('#toolButtons button')) button.disabled = !enabled;
   for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
   const link = $('#btnOpen');
   link.setAttribute('aria-disabled', String(!enabled));
@@ -5949,7 +6129,37 @@ function applyPreset(p, spec) {
   generate();
 }
 
+function setupTraining() {
+  const dialog = $('#training'), root = $('#toolBody');
+  let cleanup;
+  function close() {
+    cleanup?.();
+    cleanup = null;
+    root.replaceChildren();
+    dialog.close();
+  }
+  function open(name, data) {
+    cleanup?.();
+    root.replaceChildren();
+    $('#toolTitle').textContent = name;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data });
+  }
+  const tools = { Measure: measureTool };
+  for (const name of Object.keys(tools)) {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.onclick = () => open(name);
+    $('#toolButtons').append(button);
+  }
+  $('#closeTool').onclick = close;
+  dialog.oncancel = e => { e.preventDefault(); close(); };
+  dialog.onkeydown = e => e.stopPropagation();
+}
+
 function init() {
+  setupTraining();
   buildPresetSelect();
   setupPresetSearch();
   setupPanelToggle();
