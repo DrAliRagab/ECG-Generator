@@ -170,6 +170,19 @@ export function getPreset(id) {
   return PRESETS.find((p) => p.id === id);
 }
 
+// Keep the starting preset for the editor, but only attach its teaching material
+// to the original case. A new seed or reordering JSON keys does not change it.
+export function caseMetadata(preset, spec) {
+  if (!preset) return { title: 'Synthetic ECG' };
+  const canonical = ({ seed, ...rest }) => JSON.stringify(rest, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+  if (canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
+  const { id, name, category, description, summary, source, features } = preset;
+  return { title: name, presetId: id, category, description,
+    notes: summary || features ? { summary, source, features } : undefined };
+}
+
 export function presetCategories() {
   const out = {};
   for (const p of PRESETS) (out[p.category] ||= []).push(p);

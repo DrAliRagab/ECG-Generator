@@ -21,6 +21,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - run: npm run build
+      - run: npm run test:browser
+        if: matrix.node == 22
       - name: Standalone HTML is up to date
         run: git diff --exit-code --ignore-cr-at-eol -- dist/ecg-generator.html
       - run: npm pack --dry-run

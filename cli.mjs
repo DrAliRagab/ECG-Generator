@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderPDF, renderReportHTML, createECG, PRESETS } from './src/index.js';
+import { caseMetadata } from './src/presets.js';
 
 const args = process.argv.slice(2);
 const opt = {};
@@ -139,11 +140,9 @@ let output = svg;
 if (kind !== 'svg') {
   const d = { ...(preset?.display || {}), ...display() };
   const ctx = {
+    ...caseMetadata(preset, fullSpec),
     ...d,
     layout: d.layout || '3x4',
-    title: opt.title ?? preset?.name ?? 'Synthetic ECG',
-    notes: opt['no-notes'] ? undefined : (preset?.summary || preset?.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined,
-    category: preset?.category, description: preset?.description, presetId: opt.spec ? undefined : preset?.id,
     spec: fullSpec,
   };
   output = kind === 'pdf' ? renderPDF(ecg, ctx) : renderReportHTML(ecg, ctx);

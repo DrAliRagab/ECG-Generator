@@ -106,6 +106,7 @@
 #about .src{color:var(--muted);font-size:12px}
 #about .kf{margin:6px 0}#about .kf ul{margin:3px 0 0;padding-left:20px}#about .kf li{margin:1px 0}
 #about a{color:var(--accent)}
+.ibtn:disabled,.ibtn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
   .seg { display:inline-flex; align-items:center; border:1px solid var(--btnline); border-radius:7px; overflow:hidden; background:var(--btn); }
   .seg button { display:inline-flex; align-items:center; border:0; border-left:1px solid var(--btnline); border-radius:0; padding:7px 9px; background:transparent; }
   .seg button:first-child { border-left:0; }
@@ -5114,6 +5115,19 @@ function getPreset(id) {
   return PRESETS.find((p) => p.id === id);
 }
 
+// Keep the starting preset for the editor, but only attach its teaching material
+// to the original case. A new seed or reordering JSON keys does not change it.
+function caseMetadata(preset, spec) {
+  if (!preset) return { title: 'Synthetic ECG' };
+  const canonical = ({ seed, ...rest }) => JSON.stringify(rest, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+  if (canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
+  const { id, name, category, description, summary, source, features } = preset;
+  return { title: name, presetId: id, category, description,
+    notes: summary || features ? { summary, source, features } : undefined };
+}
+
 function presetCategories() {
   const out = {};
   for (const p of PRESETS) (out[p.category] ||= []).push(p);
@@ -5163,12 +5177,12 @@ function createECG(options = {}) {
   const layout = display.layout || '3x4';
   if (layout === 'strip' && spec.duration === undefined) spec.duration = display.stripDuration ?? 10;
   const ecg = generateECG(spec);
+  const meta = caseMetadata(preset, spec);
   const svg = renderSVG(ecg, {
     ...display,
     layout,
-    title: options.title ?? preset?.name ?? 'Synthetic ECG',
-    notes: options.notes === false ? undefined
-      : options.notes ?? ((preset?.summary || preset?.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined),
+    title: options.title ?? meta.title,
+    notes: options.notes ?? meta.notes,
   });
   return { svg, ecg, spec, preset };
 }
@@ -5176,11 +5190,12 @@ function createECG(options = {}) {
 // ---- web/app.js
 
 
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const clone = (x) => JSON.parse(JSON.stringify(x ?? {}));
 
-const state = { spec: { seed: 7, duration: 10 }, presetName: 'Normal sinus rhythm', lastSvg: '', timer: null };
+const state = { spec: { seed: 7, duration: 10 }, timer: null, jsonDirty: false };
 
 // ------------------------------------------------------------------ helpers
 function getPath(obj, path) {
@@ -5589,14 +5604,20 @@ function displayOpts() {
     gain: Number(ui('gain').value),
     theme: ui('theme').value,
     paperStyle: state.paperStyle || 'light',
-    title: ui('title').value || state.presetName,
-    notes: state.notes || undefined,
+    title: ui('title').value || state.meta.title,
   };
 }
 
-function showAbout() {
+function showAbout(ecg) {
   const el = $('#about');
-  const n = state.notes;
+  const n = state.meta.notes;
+  if (!state.meta.presetId) {
+    const findings = describeTracing(ecg).map(({ label, groups }) =>
+      [label, ...groups.flatMap((g) => g.items)].filter(Boolean).join(' · '));
+    el.textContent = 'In this tracing: ' + findings.join(' | ');
+    el.hidden = false;
+    return;
+  }
   if (!n) { el.hidden = true; el.innerHTML = ''; return; }
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   el.hidden = false;
@@ -5607,25 +5628,48 @@ function showAbout() {
   el.innerHTML = `<b>About this diagnosis.</b> ${n.summary ? esc(n.summary) : ''}${kf}${src}`;
 }
 
+function setExports(enabled) {
+  for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
+  const link = $('#btnOpen');
+  link.setAttribute('aria-disabled', String(!enabled));
+  if (enabled) link.href = '#';
+  else link.removeAttribute('href');
+}
+
+function invalidate(message) {
+  clearTimeout(state.timer);
+  state.lastEcg = null;
+  state.lastSvg = '';
+  setExports(false);
+  $('#about').hidden = true;
+  $('#meta').textContent = message;
+}
+
 function generate() {
+  if (state.jsonDirty) return;
+  clearTimeout(state.timer);
   const t = performance.now();
   try {
     const ecg = generateECG(clone(state.spec));
+    state.meta = caseMetadata(state.presetRef, state.spec);
     const svg = renderSVG(ecg, { ...displayOpts(), notes: undefined }); // the summary is shown in the About panel, not on the paper
     state.lastSvg = svg;
     state.lastEcg = ecg;
     $('#ecg').innerHTML = svg;
+    showAbout(ecg);
+    setExports(true);
     const m = ecg.measurements;
     $('#meta').textContent = `${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} · QRS ${m.qrs ?? '—'} · QT/QTc ${m.qt ?? '—'}/${m.qtc ?? '—'} · axis ${m.qrsAxis ?? '—'}° · ${Math.round(performance.now() - t)} ms`;
   } catch (err) {
-    console.error(err);
-    $('#meta').textContent = 'Error: ' + err.message;
+    invalidate('Error: ' + err.message);
+    $('#ecg').replaceChildren();
   }
   $('#json').value = JSON.stringify(state.spec, null, 2);
 }
 
 function changed() {
-  clearTimeout(state.timer);
+  if (state.jsonDirty) return;
+  invalidate('Updating ECG…');
   state.timer = setTimeout(generate, 120);
 }
 
@@ -5636,20 +5680,15 @@ function download(name, blob) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-const fileBase = () => (ui('title').value || state.presetName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ecg';
+const fileBase = () => (ui('title').value || state.meta.title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ecg';
 
 // Context for the PDF and the new-tab report: display options plus what we know about the preset.
 // The preset id is only named as "the way to reproduce this" while the spec still equals the preset.
 function reportCtx() {
-  const p = state.presetRef;
-  const noSeed = (o) => { const c = clone(o); delete c.seed; return JSON.stringify(c); };
-  const same = !!p && !state.variant && noSeed(state.spec) === noSeed(p.spec);
   return {
+    ...state.meta,
     ...displayOpts(),
-    category: p?.category,
-    description: p?.description,
-    presetId: same ? p.id : undefined,
-    spec: clone(state.spec),
+    spec: state.lastEcg.spec,
     generatedAt: new Date(),
     pageTheme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     fileBase: fileBase(),
@@ -5685,6 +5724,8 @@ function prepareReportLink(e) {
 
 function exportPng() {
   const svg = state.lastSvg;
+  if (!svg) return;
+  const name = fileBase() + '.png';
   const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   const pxPerMm = 8; // ~200 dpi
   const w = Math.round(Number(vb[1]) * pxPerMm), h = Math.round(Number(vb[2]) * pxPerMm);
@@ -5695,7 +5736,7 @@ function exportPng() {
     c.width = w; c.height = h;
     c.getContext('2d').drawImage(img, 0, 0, w, h);
     URL.revokeObjectURL(url);
-    c.toBlob((b) => download(fileBase() + '.png', b), 'image/png');
+    c.toBlob((b) => { if (b && state.lastSvg === svg) download(name, b); }, 'image/png');
   };
   img.src = url;
 }
@@ -5719,11 +5760,8 @@ function surprise() {
   ];
   if (!spec.segments && r() < 0.7) pick(extras)(spec);
   state.spec = spec;
-  state.presetName = base.name + ' (variant)';
+  state.jsonDirty = false;
   state.presetRef = base;
-  state.variant = true;
-  state.notes = (base.summary || base.features) ? { summary: base.summary, source: base.source, features: base.features } : null;
-  showAbout();
   $('#preset').value = base.id;
   ui('title').value = '';
   specToUi();
@@ -5736,11 +5774,8 @@ function loadPreset(id) {
   const seed = state.spec.seed ?? 7;
   state.spec = clone(p.spec);
   state.spec.seed = seed;
-  state.presetName = p.name;
+  state.jsonDirty = false;
   state.presetRef = p;
-  state.variant = false;
-  state.notes = (p.summary || p.features) ? { summary: p.summary, source: p.source, features: p.features } : null;
-  showAbout();
   ui('gain').value = String(p.display.gain || 10);
   ui('layout').value = p.display.layout || (ui('layout').value === 'strip' ? '3x4' : ui('layout').value);
   if (p.display.rowDuration) ui('rowDuration').value = p.display.rowDuration;
@@ -5756,6 +5791,11 @@ function init() {
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
+  $('#panel').addEventListener('input', (event) => {
+    if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {
+      invalidate('Updating ECG…');
+    }
+  }, true);
   $('#preset').addEventListener('change', (e) => { loadPreset(e.target.value); if (isPhone()) setPanelCollapsed(true, false); });
   for (const el of $$('[data-path]')) {
     el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
@@ -5771,15 +5811,18 @@ function init() {
       changed();
     });
   }
-  $('#btnGen').onclick = generate;
-  $('#btnSeed').onclick = () => { state.spec.seed = Math.floor(Math.random() * 1e6); specToUi(); generate(); };
+  $('#btnGen').onclick = () => state.jsonDirty ? $('#btnApplyJson').click() : generate();
+  $('#btnSeed').onclick = () => {
+    if (state.jsonDirty) return;
+    state.spec.seed = Math.floor(Math.random() * 1e6); specToUi(); generate();
+  };
   $('#btnAddMI').onclick = () => {
     const list = getPath(state.spec, 'heart.infarcts') || [];
     list.push({ territory: 'inferior', stage: 'acute', size: 1 });
     setPath(state.spec, 'heart.infarcts', list);
     renderInfarcts(); changed();
   };
-  $('#btnSvg').onclick = () => download(fileBase() + '.svg', new Blob([state.lastSvg], { type: 'image/svg+xml' }));
+  $('#btnSvg').onclick = () => { if (state.lastSvg) download(fileBase() + '.svg', new Blob([state.lastSvg], { type: 'image/svg+xml' })); };
   $('#btnPng').onclick = exportPng;
   $('#btnPdf').onclick = exportPdf;
   // review-sheet choice for the PDF download, remembered between visits
@@ -5814,9 +5857,21 @@ function init() {
       setPaperStyle(n.dataset.style); n.focus();
     };
   });
+  $('#json').oninput = () => {
+    state.jsonDirty = true;
+    invalidate('Apply JSON to update the ECG.');
+  };
   $('#btnApplyJson').onclick = () => {
-    try { state.spec = JSON.parse($('#json').value); specToUi(); generate(); }
-    catch (err) { alert('Invalid JSON: ' + err.message); }
+    try {
+      state.spec = checkSpec(JSON.parse($('#json').value));
+      state.jsonDirty = false;
+      specToUi();
+      generate();
+    } catch (err) {
+      state.jsonDirty = true;
+      invalidate('Error: ' + err.message);
+      $('#ecg').replaceChildren();
+    }
   };
   $('#btnCopyJson').onclick = () => navigator.clipboard.writeText($('#json').value);
   loadPreset('normal');

@@ -8,7 +8,7 @@
 
 import { generateECG } from './generator.js';
 import { renderSVG } from './render-svg.js';
-import { PRESETS, getPreset, presetCategories } from './presets.js';
+import { PRESETS, getPreset, presetCategories, caseMetadata } from './presets.js';
 import { deepMerge } from './math.js';
 import { renderPDF, renderPDFCollection } from './render-pdf.js';
 import { renderReportHTML } from './report-html.js';
@@ -40,12 +40,12 @@ export function createECG(options = {}) {
   const layout = display.layout || '3x4';
   if (layout === 'strip' && spec.duration === undefined) spec.duration = display.stripDuration ?? 10;
   const ecg = generateECG(spec);
+  const meta = caseMetadata(preset, spec);
   const svg = renderSVG(ecg, {
     ...display,
     layout,
-    title: options.title ?? preset?.name ?? 'Synthetic ECG',
-    notes: options.notes === false ? undefined
-      : options.notes ?? ((preset?.summary || preset?.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined),
+    title: options.title ?? meta.title,
+    notes: options.notes ?? meta.notes,
   });
   return { svg, ecg, spec, preset };
 }
