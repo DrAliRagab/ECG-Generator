@@ -7,7 +7,8 @@ import {
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
 import { teachingMarks } from '../src/training-explain.js';
-import { makeRng, hashString } from '../src/math.js';
+import { makeRng, hashString, lerpV } from '../src/math.js';
+import { rhBlock } from '../src/report-html.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 
@@ -266,6 +267,37 @@ test('preset grouping, seeded sampling and deep copies keep teaching cases repro
   copy.rhythm.atrial.rate = 80;
   assert.notEqual(copy.rhythm.atrial.rate, spec.rhythm.atrial.rate);
   assert.equal(deepMerge(undefined,undefined), undefined);
+  assert.deepEqual(lerpV([0,4,-2],[4,0,2],0.25), [1,3,-1]);
+});
+
+test('custom teaching descriptions use the simulated infarct stage, including the implicit acute stage', () => {
+  const recording = stage => generateECG({ seed: 7, heart: { infarcts: [{ territory: 'anterior', stage }] } });
+  const implicit = recording(undefined), acute = recording('acute');
+  assert.deepEqual(implicit.leads, acute.leads);
+  assert.equal(findings(implicit), findings(acute));
+  assert.match(findings(implicit), /Acute anterior STEMI/);
+  assert.match(findings(recording('subacute')), /anterior infarction \(subacute\)/);
+  assert.match(findings(recording('reperfused')), /Reperfusion T waves/);
+  const other = generateECG({ seed: 7, heart: { conditions: { dextroAxis: true, diffuseIschemia: 2 } } });
+  assert.match(findings(other), /Diffuse subendocardial ischaemia \(marked\)/);
+  assert.match(findings(other), /Rightward axis shift/);
+});
+
+test('mixed scenarios without QRS complexes use the longest visible rhythm for the reported rate', () => {
+  for (const [first,second,expected] of [[2,6,null],[6,2,0]]) {
+    const segments = [{ duration:first, rhythm:getPreset('asystole').spec.rhythm },
+      { duration:second, rhythm:getPreset('vf-coarse').spec.rhythm }];
+    const ecg = generateECG({ seed:7, duration:8, segments });
+    assert.equal(ecg.measurements.ventricularRate,expected);
+    assert.equal(ecg.measurements.qt,null);
+  }
+});
+
+test('HTML fragments escape supplied text and ignore unknown blocks, PDF preserves short colours', () => {
+  const text = '<img src="x"> & <b>';
+  assert.equal(rhBlock({ kind:'text',text }), '<p>&lt;img src=&quot;x&quot;&gt; &amp; &lt;b&gt;</p>');
+  assert.equal(rhBlock({ kind:'raw',text }), '');
+  assert.match(asPdf(renderPDF(generateECG({ seed:7 }), { theme:{ trace:'#f0a' } })), /1 0 0\.667 RG/);
 });
 
 test('custom scenarios scale local fusion components and validate reperfusion patterns', () => {

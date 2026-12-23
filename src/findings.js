@@ -212,7 +212,8 @@ function fdHeart(h, r) {
 
   for (const inf of h.infarcts || []) {
     const t = FD_TERR[inf.territory] || String(inf.territory || '').replace(/-/g, ' ');
-    const f = FD_STAGE[inf.stage] || ((x) => `${x} infarction (${inf.stage})`);
+    const stage = inf.stage || 'acute'; // same default as buildSupraventricular
+    const f = FD_STAGE[stage] || ((x) => `${x} infarction (${stage})`);
     const chest = ['anteroseptal', 'anterior'].includes(inf.territory);
     if (inf.pseudo) other.push(`Pseudo-infarct pattern (${chest ? 'QS complexes in V1–V2' : `Q waves in the ${t} leads`} without infarction)`);
     // a small old anterior scar leaves small r waves, not Q waves

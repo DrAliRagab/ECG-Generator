@@ -3699,7 +3699,8 @@ function fdHeart(h, r) {
 
   for (const inf of h.infarcts || []) {
     const t = FD_TERR[inf.territory] || String(inf.territory || '').replace(/-/g, ' ');
-    const f = FD_STAGE[inf.stage] || ((x) => `${x} infarction (${inf.stage})`);
+    const stage = inf.stage || 'acute'; // same default as buildSupraventricular
+    const f = FD_STAGE[stage] || ((x) => `${x} infarction (${stage})`);
     const chest = ['anteroseptal', 'anterior'].includes(inf.territory);
     if (inf.pseudo) other.push(`Pseudo-infarct pattern (${chest ? 'QS complexes in V1–V2' : `Q waves in the ${t} leads`} without infarction)`);
     // a small old anterior scar leaves small r waves, not Q waves
@@ -4529,6 +4530,7 @@ function pdfAssemble(pages, outline, info, deflate) {
 const rhEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const RH_FLAG_BAD = /high|low|prolong|borderline|short|deviation|extreme|wide|no p/i;
 
+// Internal report fragment renderer. Unknown block types must never emit raw content.
 function rhBlock(b) {
   if (b.kind === 'text') return b.bold ? `<h3>${rhEsc(b.text)}</h3>` : `<p>${rhEsc(b.text)}</p>`;
   if (b.kind === 'link') {

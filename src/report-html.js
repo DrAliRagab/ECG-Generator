@@ -8,7 +8,8 @@ import { buildReport, reportHeadline } from './report.js';
 const rhEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const RH_FLAG_BAD = /high|low|prolong|borderline|short|deviation|extreme|wide|no p/i;
 
-function rhBlock(b) {
+// Internal report fragment renderer. Unknown block types must never emit raw content.
+export function rhBlock(b) {
   if (b.kind === 'text') return b.bold ? `<h3>${rhEsc(b.text)}</h3>` : `<p>${rhEsc(b.text)}</p>`;
   if (b.kind === 'link') {
     return `<p class="ln"><a href="${rhEsc(b.url)}" target="_blank" rel="noopener">${rhEsc(b.label)}</a><br><span class="url">${rhEsc(b.url)}</span>${b.note ? ` · <span class="url">${rhEsc(b.note)}</span>` : ''}</p>`;
