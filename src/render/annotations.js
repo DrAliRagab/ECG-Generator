@@ -1,4 +1,4 @@
-import { correctQT } from './morphology.js';
+import { correctQT } from '../engine/morphology.js';
 
 export function paperCell(cells, { x, y }) {
   return cells.find(c => x >= c.x && x <= c.right && y >= c.top && y < c.bottom);

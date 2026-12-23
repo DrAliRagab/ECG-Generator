@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateECG, getPreset, PRESETS, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF, renderSVG, describeTracing } from '../src/index.js';
-import { recordingChain, filterCaption } from '../src/phys-recording.js';
-import { quizDeck, quizQuestion, quizMark } from '../src/training-quiz.js';
-import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/phys-vector.js';
-import { ageProfiles, orientComponents } from '../src/phys-profile.js';
+import { recordingChain, filterCaption } from '../src/engine/phys-recording.js';
+import { quizDeck, quizQuestion } from '../src/education/quiz.js';
+import { quizMark } from '../src/education/scoring.js';
+import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/measurements/phys-vector.js';
+import { ageProfiles, orientComponents } from '../src/engine/phys-profile.js';
 
 const recording = (id, extras = {}) => generateECG({ ...getPreset(id).spec, seed: 7, ...extras }, { includeVector:true });
 const visible = e => e.beats.filter(b => b.t >= 0 && b.t < e.duration);

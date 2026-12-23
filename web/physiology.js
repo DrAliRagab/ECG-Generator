@@ -1,8 +1,8 @@
 import { generateECG, buildReport, LEADS } from '../src/index.js';
-import { recordingFields } from '../src/phys-recording.js';
-import { physiologyFields, ageProfiles } from '../src/phys-profile.js';
+import { recordingFields } from '../src/engine/phys-recording.js';
+import { physiologyFields, ageProfiles } from '../src/engine/phys-profile.js';
 import { toolPaper, toolText } from './tools.js';
-import { settingWarnings } from '../src/ui-warnings.js';
+import { settingWarnings } from '../src/validation/consistency.js';
 
 // Shared preview workflow: never replace the main tracing before explicit Apply.
 export function settingsTool({root,ecg,applySpec}, group, fields, help) {

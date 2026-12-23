@@ -1,5 +1,5 @@
 import { describeTracing, LEADS } from '../src/index.js';
-import { teachingMarks, placeMarks } from '../src/training-explain.js';
+import { teachingMarks, placeMarks } from '../src/education/explanations.js';
 import { toolPaper, toolText } from './tools.js';
 
 export function explainTool({ root, ecg, display }) {

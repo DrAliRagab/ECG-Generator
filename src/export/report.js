@@ -11,9 +11,10 @@
 //   { kind: 'list', title, items }               bulleted list (key ECG features)
 //   { kind: 'findings', title, segments }        what the tracing contains (findings.js describeTracing)
 
-import { describeTracing } from './findings.js';
-import { ageProfiles } from './phys-profile.js';
-import { filterCaption } from './phys-recording.js';
+import { describeTracing } from '../measurements/criteria.js';
+import { recordingJSON } from './json.js';
+import { ageProfiles } from '../engine/phys-profile.js';
+import { filterCaption } from '../engine/phys-recording.js';
 
 const REPORT_VERSION = '1.0';
 
@@ -185,7 +186,7 @@ export function buildReport(ecg, ctx = {}) {
     heading: 'Reproduce this ECG',
     blocks: [
       { kind: 'text', text: 'Copy this JSON into the generator’s advanced editor to reproduce the signal. Display settings are listed separately.' },
-      { kind: 'code', text: JSON.stringify({ ...spec, seed: ecg.seed, duration: ecg.duration, fs: ecg.fs }, null, 2) },
+      { kind: 'code', text: recordingJSON(ecg, spec) },
     ],
   });
 

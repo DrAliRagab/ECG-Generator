@@ -1,5 +1,5 @@
 import { PRESETS, generateECG } from '../src/index.js';
-import { localList, rememberPreset, libraryPage, thumbnailPath } from '../src/ui-library.js';
+import { localList, rememberPreset, libraryPage, thumbnailPath } from '../src/ui/library.js';
 import { toolText } from './tools.js';
 
 export function setupLibrary(search, choose) {

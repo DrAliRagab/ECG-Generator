@@ -1,5 +1,5 @@
 import { LEADS, PRESETS, getPreset } from '../src/index.js';
-import { comparisonCases, comparisonRows, comparisonWindow, teachingPairs } from '../src/training-compare.js';
+import { comparisonCases, comparisonRows, comparisonWindow, teachingPairs } from '../src/education/compare.js';
 import { toolPaper, paperPoint, toolText } from './tools.js';
 
 export function compareTool({ root, ecg }) {

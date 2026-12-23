@@ -1,4 +1,4 @@
-import { editorModes, editorLevel, editorHelp, matchesSetting } from '../src/ui-settings.js';
+import { editorModes, editorLevel, editorHelp, matchesSetting } from '../src/ui/settings.js';
 
 const fieldNames = {
   speed:'Paper speed (mm/s)', gain:'Gain (mm/mV)', leads:'Rhythm leads', pauseProb:'Pause probability',

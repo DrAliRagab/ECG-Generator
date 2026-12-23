@@ -1,6 +1,7 @@
-import { generateECG, segmentMeasurements } from '../src/generator.js';
+import { generateECG } from '../src/engine/generator.js';
+import { segmentMeasurements } from '../src/measurements/intervals.js';
 import { getPreset } from '../src/presets.js';
-import { scenarios, timelineSpec, timelinePresets, editTimeline } from '../src/training-timeline.js';
+import { scenarios, timelineSpec, timelinePresets, editTimeline } from '../src/education/scenarios.js';
 import { toolText, toolPaper } from './tools.js';
 
 export function timelineTool({ root, ecg, open, applyScenario, data, timelineDraft, saveDraft }) {

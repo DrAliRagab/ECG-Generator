@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateECG, renderSVG, getPreset } from '../src/index.js';
-import { calipers, marchingTicks, paperCell } from '../src/training-measure.js';
-import { quizDeck, quizQuestion, quizTopics, quizMark, quizReview, quizSeconds } from '../src/training-quiz.js';
-import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monitor.js';
-import { timelineSpec, scenarios, editTimeline } from '../src/training-timeline.js';
-import { segmentMeasurements } from '../src/generator.js';
-import { teachingMarks, placeMarks } from '../src/training-explain.js';
-import { comparisonCases, comparisonRows, comparisonWindow, teachingPairs } from '../src/training-compare.js';
+import { calipers, marchingTicks, paperCell } from '../src/render/annotations.js';
+import { quizDeck, quizQuestion, quizTopics } from '../src/education/quiz.js';
+import { quizMark, quizReview, quizSeconds } from '../src/education/scoring.js';
+import { monitorEvents, monitorStatus } from '../src/render/monitor.js';
+import { monitorCSV } from '../src/export/csv.js';
+import { timelineSpec, scenarios, editTimeline } from '../src/education/scenarios.js';
+import { segmentMeasurements } from '../src/measurements/intervals.js';
+import { teachingMarks, placeMarks } from '../src/education/explanations.js';
+import { comparisonCases, comparisonRows, comparisonWindow, teachingPairs } from '../src/education/compare.js';
 
 const sampleCase = id => generateECG({ ...getPreset(id).spec, seed: 7 });
 test('all nine comparisons use common background, preserve pathology and never edit the original', () => {

@@ -10,12 +10,12 @@ import { explainTool } from './explain.js';
 import { compareTool } from './compare.js';
 import { vectorTool } from './vector.js';
 import { physiologyTool, artefactTool } from './physiology.js';
-import { profileInput } from '../src/phys-profile.js';
+import { profileInput } from '../src/engine/phys-profile.js';
 import { setupSettings } from './settings.js';
 import { setupLibrary } from './library.js';
 import { setupHistory } from './history.js';
 import { setupWorkspace } from './workspace.js';
-import { settingWarnings } from '../src/ui-warnings.js';
+import { settingWarnings } from '../src/validation/consistency.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];

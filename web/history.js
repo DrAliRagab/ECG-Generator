@@ -1,6 +1,6 @@
 import { checkSpec, PRESETS } from '../src/index.js';
-import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui-history.js';
-import { localList } from '../src/ui-library.js';
+import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui/history.js';
+import { localList } from '../src/ui/library.js';
 
 const displayKeys = ['layout','leads','rowDuration','speed','gain','theme','title'];
 const relatedControls = {

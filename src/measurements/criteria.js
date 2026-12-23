@@ -4,7 +4,7 @@
 //
 // describeTracing(ecg) -> [ { label: '' | '0–6 s', groups: [ { name, items: [string] } ] } ]
 
-import { ageProfiles } from './phys-profile.js';
+import { ageProfiles } from '../engine/phys-profile.js';
 
 const FD_TERR = {
   septal: 'septal', anteroseptal: 'anteroseptal', anterior: 'anterior', anterolateral: 'anterolateral',

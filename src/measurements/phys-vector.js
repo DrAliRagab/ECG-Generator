@@ -1,4 +1,4 @@
-import { dot, rotHorizontal, rotFrontal, DEG } from './math.js';
+import { dot, rotHorizontal, rotFrontal, DEG } from '../engine/math.js';
 
 export const hexAxes = { I: 0, II: 60, III: 120, aVR: -150, aVL: -30, aVF: 90 };
 

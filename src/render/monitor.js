@@ -1,4 +1,4 @@
-import { ageProfiles } from './phys-profile.js';
+import { ageProfiles } from '../engine/phys-profile.js';
 
 // Elapsed simulation seconds are monotonic, including across repeated recordings.
 export function monitorEvents(ecg, from, to) {
@@ -26,13 +26,4 @@ export function monitorStatus(ecg, elapsed) {
   else if (rate !== null && rate < low) alarm = 'Low rate';
   else if (rate > high) alarm = 'High rate';
   return { alarm, rate, segment: segment.index, time };
-}
-
-export function monitorCSV(ecg, leads, start, end) {
-  const rows = [['elapsed_s', ...leads].join(',')];
-  const n = ecg.leads.I.length;
-  for (let i = Math.ceil(start * ecg.fs); i < Math.ceil(end * ecg.fs); i++) {
-    rows.push([(i / ecg.fs - start).toFixed(6), ...leads.map(l => ecg.leads[l][i % n])].join(','));
-  }
-  return rows.join('\n');
 }

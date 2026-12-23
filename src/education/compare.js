@@ -1,6 +1,6 @@
-import { generateECG } from './generator.js';
-import { getPreset } from './presets.js';
-import { deepMerge } from './math.js';
+import { generateECG } from '../engine/generator.js';
+import { getPreset } from '../presets.js';
+import { deepMerge } from '../engine/math.js';
 
 export const teachingPairs = [
   ['normal','avb1'], ['rbbb','lbbb'], ['vt','svt-aberrancy'], ['pericarditis','stemi-inferior'],

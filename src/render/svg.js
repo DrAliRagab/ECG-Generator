@@ -1,7 +1,7 @@
 // SVG renderer. All geometry is in millimetres (viewBox units = mm), so printing at 100 %
 // gives a true 25 mm/s, 10 mm/mV tracing.
 
-import { filterCaption } from './phys-recording.js';
+import { filterCaption } from '../engine/phys-recording.js';
 
 export const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
 

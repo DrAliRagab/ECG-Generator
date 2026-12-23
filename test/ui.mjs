@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editorLevel, editorModes, matchesSetting } from '../src/ui-settings.js';
-import { libraryPage, rememberPreset, localList, thumbnailPath } from '../src/ui-library.js';
+import { editorLevel, editorModes, matchesSetting } from '../src/ui/settings.js';
+import { libraryPage, rememberPreset, localList, thumbnailPath } from '../src/ui/library.js';
 import { PRESETS, generateECG, renderSVG } from '../src/index.js';
-import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui-history.js';
-import { settingWarnings } from '../src/ui-warnings.js';
+import { editorHistory, editedKeys, resetKey, saveCase } from '../src/ui/history.js';
+import { settingWarnings } from '../src/validation/consistency.js';
 
 test('only the light red-grid paper uses the new white background; grid, ink and alternate styles persist', () => {
   const ecg = generateECG({seed:7});

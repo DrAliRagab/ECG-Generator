@@ -1,4 +1,4 @@
-import { PRESETS, getPreset } from './presets.js';
+import { PRESETS, getPreset } from '../presets.js';
 
 export const scenarios = {
   'Sinus → PVCs → VT → VF': ['normal','pvc-bigeminy','vt','vf-coarse'],

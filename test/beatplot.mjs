@@ -1,7 +1,7 @@
 // Dev tool: large single-beat plot per lead. usage: node test/beatplot.mjs '<heartJSON>' out.svg [leads] [micro 0|1]
-import { resolveHeart, buildQRST, buildP } from '../src/morphology.js';
-import { renderPlaced, project } from '../src/synth.js';
-import { buildProjection, LEADS } from '../src/leads.js';
+import { resolveHeart, buildQRST, buildP } from '../src/engine/morphology.js';
+import { renderPlaced, project } from '../src/engine/synth.js';
+import { buildProjection, LEADS } from '../src/engine/leads.js';
 import { writeFileSync } from 'fs';
 import { PRESETS, generateECG } from '../src/index.js';
 const arg = process.argv[2] || '{}';

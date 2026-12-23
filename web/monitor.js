@@ -1,4 +1,5 @@
-import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monitor.js';
+import { monitorEvents, monitorStatus } from '../src/render/monitor.js';
+import { monitorCSV } from '../src/export/csv.js';
 import { generateECG, PRESETS, getPreset, LEADS } from '../src/index.js';
 import { toolText } from './tools.js';
 

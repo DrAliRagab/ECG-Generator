@@ -6,9 +6,9 @@ import {
   renderSVG, renderPDF, renderPDFCollection, PRESETS, presetCategories, deepMerge,
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
-import { teachingMarks } from '../src/training-explain.js';
-import { makeRng, hashString, lerpV } from '../src/math.js';
-import { rhBlock } from '../src/report-html.js';
+import { teachingMarks } from '../src/education/explanations.js';
+import { makeRng, hashString, lerpV } from '../src/engine/math.js';
+import { rhBlock } from '../src/export/html.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 

@@ -1,5 +1,5 @@
-import { renderSVG } from '../src/render-svg.js';
-import { calipers, marchingTicks, paperCell } from '../src/training-measure.js';
+import { renderSVG } from '../src/render/svg.js';
+import { calipers, marchingTicks, paperCell } from '../src/render/annotations.js';
 
 export function toolPaper(container, ecg, opts) {
   const cells = [];

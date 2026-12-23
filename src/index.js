@@ -6,21 +6,21 @@
 // or fully custom:
 //   createECG({ spec: { heart: {...}, rhythm: {...}, duration: 10, seed: 42 }, layout: 'strip' })
 
-import { generateECG } from './generator.js';
-import { renderSVG } from './render-svg.js';
+import { generateECG } from './engine/generator.js';
+import { renderSVG } from './render/svg.js';
 import { PRESETS, getPreset, presetCategories, caseMetadata } from './presets.js';
-import { deepMerge } from './math.js';
-import { renderPDF, renderPDFCollection } from './render-pdf.js';
-import { renderReportHTML } from './report-html.js';
-import { buildReport } from './report.js';
-import { describeTracing } from './findings.js';
+import { deepMerge } from './engine/math.js';
+import { renderPDF, renderPDFCollection } from './render/pdf.js';
+import { renderReportHTML } from './export/html.js';
+import { buildReport } from './export/report.js';
+import { describeTracing } from './measurements/criteria.js';
 
 export { renderPDF, renderPDFCollection, renderReportHTML, buildReport, describeTracing };
 export { generateECG, renderSVG, PRESETS, getPreset, presetCategories, deepMerge };
-export { DEFAULT_HEART, TERRITORIES, FOCI } from './morphology.js';
-export { DEFAULT_RHYTHM } from './rhythm.js';
-export { LEADS } from './leads.js';
-export { checkSpec } from './validate.js';
+export { DEFAULT_HEART, TERRITORIES, FOCI } from './engine/morphology.js';
+export { DEFAULT_RHYTHM } from './engine/rhythm.js';
+export { LEADS } from './engine/leads.js';
+export { checkSpec } from './validation/spec.js';
 
 /**
  * options: {

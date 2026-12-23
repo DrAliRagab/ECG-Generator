@@ -2,7 +2,7 @@
 // ("Open in new tab"); the CLI writes it with --html. It has no outside dependencies, works offline,
 // and prints the ECG on a landscape page and report on portrait pages.
 
-import { renderSVG } from './render-svg.js';
+import { renderSVG } from '../render/svg.js';
 import { buildReport, reportHeadline } from './report.js';
 
 const rhEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

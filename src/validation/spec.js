@@ -4,10 +4,10 @@
 // British/American spellings are accepted and normalised; anything else throws a clear message
 // listing the valid choices.
 
-import { DEFAULT_HEART, TERRITORIES, FOCI } from './morphology.js';
-import { DEFAULT_RHYTHM } from './rhythm.js';
-import { checkedSettings, physiologyFields } from './phys-profile.js';
-import { validateRecording } from './phys-recording.js';
+import { DEFAULT_HEART, TERRITORIES, FOCI } from '../engine/morphology.js';
+import { DEFAULT_RHYTHM } from '../engine/rhythm.js';
+import { checkedSettings, physiologyFields } from '../engine/phys-profile.js';
+import { validateRecording } from '../engine/phys-recording.js';
 
 const SPEC_CONDITION_KEYS = [
   'alternans', 'apicalHCM', 'arvc', 'brugada', 'bundgaard', 'crochetage', 'deWinter', 'dextroAxis', 'dextrocardia',

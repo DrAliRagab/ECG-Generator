@@ -1,5 +1,5 @@
 import { generateECG, LEADS } from '../src/index.js';
-import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/phys-vector.js';
+import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/measurements/phys-vector.js';
 
 export function vectorTool({ root, ecg: original }) {
   const ecg = generateECG({ ...original.spec, seed: original.seed }, { includeVector: true });

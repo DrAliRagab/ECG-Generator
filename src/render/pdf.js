@@ -5,10 +5,10 @@
 // measurements and what the ECG is meant to show, with its source.
 // Standard Helvetica fonts (WinAnsi), so no font is embedded; the source link is clickable.
 
-import { renderSVG } from './render-svg.js';
-import { buildReport, reportHeadline } from './report.js';
-import { describeTracing } from './findings.js';
-import { filterCaption } from './phys-recording.js';
+import { renderSVG } from './svg.js';
+import { buildReport, reportHeadline } from '../export/report.js';
+import { describeTracing } from '../measurements/criteria.js';
+import { filterCaption } from '../engine/phys-recording.js';
 
 const PDF_MM = 72 / 25.4;
 const PDF_A4 = { w: 595.28, h: 841.89 };

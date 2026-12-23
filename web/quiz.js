@@ -1,5 +1,6 @@
-import { quizDeck, quizTopics, quizQuestion, quizMark, quizReview, quizSeconds } from '../src/training-quiz.js';
-import { renderSVG } from '../src/render-svg.js';
+import { quizDeck, quizTopics, quizQuestion } from '../src/education/quiz.js';
+import { quizMark, quizReview, quizSeconds } from '../src/education/scoring.js';
+import { renderSVG } from '../src/render/svg.js';
 import { toolText } from './tools.js';
 
 export function quizTool({ root, download }) {

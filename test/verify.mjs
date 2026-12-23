@@ -1,5 +1,5 @@
 // Verification suite: node test/verify.mjs
-import { DOWER, INVERSE_DOWER_PUBLISHED, LEADS } from '../src/leads.js';
+import { DOWER, INVERSE_DOWER_PUBLISHED, LEADS } from '../src/engine/leads.js';
 import { createECG, PRESETS, generateECG, renderSVG } from '../src/index.js';
 
 let fails = 0, passes = 0;
@@ -457,7 +457,7 @@ ok(peakIn('brugada1', 'V2', 95, 140) > 0.25, 'Brugada 1: J/ST elevation in V2');
 {
   const { readFileSync } = await import('node:fs');
   const build = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
-  const files = [...build.matchAll(/'((?:src|web)\/[\w.-]+\.js)'/g)].map((m) => m[1]);
+  const files = [...build.matchAll(/'((?:src|web)\/[\w./-]+\.js)'/g)].map((m) => m[1]);
   const seen = new Map(), dup = [];
   for (const file of files) {
     const code = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
@@ -465,7 +465,7 @@ ok(peakIn('brugada1', 'V2', 95, 140) > 0.25, 'Brugada 1: J/ST elevation in V2');
       if (seen.has(m[1])) dup.push(m[1] + ' (' + seen.get(m[1]) + ', ' + file + ')'); else seen.set(m[1], file);
     }
   }
-  ok(files.includes('src/validate.js') && files.length >= 12, 'bundle lists every module (' + files.length + ')');
+  ok(files.includes('src/validation/spec.js') && files.length >= 12, 'bundle lists every module (' + files.length + ')');
   ok(dup.length === 0, 'no top-level name is declared in two bundled modules' + (dup.length ? ': ' + dup.join('; ') : ''));
 }
 
@@ -519,7 +519,7 @@ ok(peakIn('brugada1', 'V2', 95, 140) > 0.25, 'Brugada 1: J/ST elevation in V2');
 // 12. Each tracing shows the criteria of its own title (measured on the drawn leads, in mm at 10 mm/mV)
 {
   const { PRESETS: PS12 } = await import('../src/presets.js');
-  const { describeTracing: dt12 } = await import('../src/findings.js');
+  const { describeTracing: dt12 } = await import('../src/measurements/criteria.js');
   const gen12 = (id) => generateECG({ ...PS12.find((p) => p.id === id).spec, noise: false, seed: 7 });
   // per-lead Q, R, S, J-point ST, ST at J+80 ms and T of the median beat of the dominant kind
   const beat12 = (id) => {
