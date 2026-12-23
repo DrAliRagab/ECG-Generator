@@ -89,6 +89,10 @@
   #segmentTable { overflow:auto }
   .selectedMark text { stroke:#ffe363; stroke-width:1.8px }
   .selectedMark circle { stroke:#ffe363; stroke-width:.6px }
+  #compareSheets { display:flex; gap:10px }
+  #compareSheets .sheet { min-width:0; flex:1 }
+  #differences { overflow:auto }
+  @media (max-width:700px) { #compareSheets { flex-direction:column } #compareSheets .sheet { flex:auto } }
   #training :is(select,input) { width:auto; max-width:100% }
   #training input[type=number] { width:95px }
   #training output { display:block; font-weight:600; min-height:2em; font-variant-numeric:tabular-nums }

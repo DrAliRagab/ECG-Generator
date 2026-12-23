@@ -167,6 +167,22 @@ function checkApp(presets) {
   check(!el('#explainSheet').textContent.includes('P×'), 'toggle overlays');
   el('#closeTool').click();
   select('normal');
+  tool('Compare');
+  change('#pair',0);
+  check(el('#differences').textContent.includes('290') && el('#seedB').disabled,'compare first-degree block');
+  el('#highlight').click();
+  check(el('#stripB svg g rect'), 'changed regions');
+  point(el('#stripA svg'),'pointerdown',25,20);
+  point(el('#stripA svg'),'pointerup',50,20);
+  check(el('#compareReading').textContent.includes('1000 ms') && el('#stripB svg g path'), 'linked calipers');
+  change('#compareZoom',2.5);
+  change('#compareStart',2,'input');
+  el('#overlay').click();
+  check(el('#stripB').hidden && el('#stripA svg').querySelectorAll('polyline').length === 3, 'overlay');
+  change('#caseB','normal');
+  check(!el('#stripA svg g rect') && el('#compareReading').textContent.includes('0 changed'), 'identical traces');
+  el('#closeTool').click();
+  check(title() === 'Normal sinus rhythm', 'comparison keeps original ECG');
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ecg-ui-'));

@@ -13,6 +13,7 @@ const order = [
   'src/training-monitor.js', 'web/monitor.js',
   'src/training-timeline.js', 'web/timeline.js',
   'src/training-explain.js', 'web/explain.js',
+  'src/training-compare.js', 'web/compare.js',
   'web/app.js',
 ];
 

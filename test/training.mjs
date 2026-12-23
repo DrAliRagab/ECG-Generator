@@ -7,8 +7,41 @@ import { monitorEvents, monitorStatus, monitorCSV } from '../src/training-monito
 import { timelineSpec, scenarios, editTimeline } from '../src/training-timeline.js';
 import { segmentMeasurements } from '../src/generator.js';
 import { teachingMarks, placeMarks } from '../src/training-explain.js';
+import { comparisonCases, comparisonRows, comparisonWindow, teachingPairs } from '../src/training-compare.js';
 
 const sampleCase = id => generateECG({ ...getPreset(id).spec, seed: 7 });
+test('all nine comparisons use common background, preserve pathology and never edit the original', () => {
+  const original = generateECG({seed:7,fs:500,heart:{qrs:{axis:44,amplitude:1.2}}});
+  const before = JSON.stringify(original.spec);
+  assert.equal(teachingPairs.length,9);
+  for (const pair of teachingPairs) {
+    const [a,b] = comparisonCases(original, pair,[7,42],true,true);
+    assert.equal(a.seed,b.seed);
+    assert.equal(a.fs,500);
+    assert.equal(b.fs,500);
+    assert.equal(a.spec.heart.qrs.amplitude,1.2);
+    assert.equal(b.spec.heart.qrs.axis,pair[1] === 'lbbb' ? 15 : 44);
+    assert.notDeepEqual(a.leads,b.leads);
+  }
+  const [a,b] = comparisonCases(original,['','normal'],[7,42],false,false);
+  assert.equal(b.seed,42);
+  assert.equal(b.fs,1000);
+  assert.deepEqual(a.leads,original.leads);
+  assert.equal(JSON.stringify(original.spec),before);
+  assert.deepEqual(comparisonWindow(a,a,'II',2,5,0.1).changed,[]);
+});
+test('comparison interpolates voltage, clips duration and splits highlights at threshold crossings', () => {
+  const a = {duration:2,fs:2,leads:{I:[0,1,2,3]}};
+  const b = {duration:1,fs:4,leads:{I:[0,1,2,1.5]}};
+  const w = comparisonWindow(a,b,'I',2,5,0.1);
+  assert.equal(w.start,0);
+  assert.deepEqual([...w.traces[0]],[0,0.5,1,1.5]);
+  assert.deepEqual(w.changed,[{start:0.25,end:0.75}]);
+  const rows = comparisonRows({pr:160,qrsAxis:175,qtc:410,qtcFormula:'bazett'}, {pr:null,qrsAxis:-175,qtc:411,qtcFormula:'hodges'});
+  assert.equal(rows.find(r=>r.key==='pr').delta,null);
+  assert.equal(rows.find(r=>r.key==='qtc').delta,null);
+  assert.equal(rows.find(r=>r.key==='qrsAxis').delta,10);
+});
 test('Wenckebach PR progression, blocked impulses and wrap boundaries', () => {
   const e = sampleCase('wenckebach');
   const marks = teachingMarks(e,'II');
