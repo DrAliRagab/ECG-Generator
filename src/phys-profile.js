@@ -29,7 +29,7 @@ export function checkedSettings(group, settings, fields) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${group} must be an object`);
   const result = {};
   for (const [key, value] of Object.entries(settings)) {
-    if (!Object.hasOwn(fields,key)) throw new Error(`Unknown ${group} option: ${key}`);
+    if (!Object.hasOwn(fields,key)) throw new Error(`Unknown ${group} option: ${key}. Choose ${Object.keys(fields).join(', ')}`);
     const [,min,max,step] = fields[key];
     if (Array.isArray(min)) {
       if (!min.includes(value)) throw new Error(`${group}.${key}: choose ${min.join(', ')}`);

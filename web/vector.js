@@ -21,7 +21,7 @@ export function vectorTool({ root, ecg: original }) {
       <canvas width="1400" height="200" id="vectorTrace" aria-label="Projection and recorded ECG"></canvas>
       <span style="color:#57d5ef">Dipole projection</span> · <span style="color:#ffb256">Recorded ECG</span>
     </div>
-    <p>Drag the spatial view or use the sliders. Each loop shows the same two-second window. X points left, Y inferiorly and Z posteriorly. Colours show approximate model timing, including overlapping activity. The hexaxial arrow follows the instantaneous I/aVF direction, not the mean QRS axis.</p>
+    <p>Drag the spatial view or use the sliders. Hide QRS to enlarge smaller loops. All four views scale together over a two-second window. X points left, Y inferiorly and Z posteriorly. Colours show approximate model timing, including overlapping activity. The hexaxial arrow follows the instantaneous I/aVF direction.</p>
     <p>The projection is the dot product of the simulated dipole and selected lead vector. Local waves, pacer spikes, noise and recording effects can make the measured voltage differ.</p>`;
   const lead = get('vectorLead'), time = get('vectorTime'), yaw = get('yaw'), tilt = get('tilt');
   lead.value = 'II';
@@ -42,15 +42,16 @@ export function vectorTool({ root, ecg: original }) {
     const count = Math.min(codes.length, Math.round(2 * ecg.fs));
     const start = Math.max(0, Math.min(codes.length - count, now.i - Math.floor(count / 2)));
     const data = [];
-    let magnitude = 0.3, voltage = 0.4;
+    const enabled = layers.map(el => el.checked);
+    let magnitude = 0.01, voltage = 0.4;
     for (let k = start; k < start + count; k++) {
       const s = sample(k);
       data.push(s);
-      magnitude = Math.max(magnitude, Math.hypot(...s.v));
+      if (enabled[codes[k]]) magnitude = Math.max(magnitude, Math.hypot(...s.v));
       voltage = Math.max(voltage, Math.abs(s.projected), Math.abs(s.recorded));
     }
     const scale = 155 / magnitude;
-    get('vectorReadout').textContent = `${(now.i / ecg.fs).toFixed(3)} s · ${lead.value} · projected ${now.projected.toFixed(3)} mV · recorded ${now.recorded.toFixed(3)} mV · axis ${now.angle == null ? '—' : Math.round(now.angle) + '°'}`;
+    get('vectorReadout').textContent = `${(now.i / ecg.fs).toFixed(3)} s · ${lead.value} · projected ${now.projected.toFixed(3)} mV · recorded ${now.recorded.toFixed(3)} mV · axis ${now.angle == null ? '—' : Math.round(now.angle) + '°'} · loop radius ${magnitude.toFixed(2)} mV`;
     plots.forEach(ctx => {
       ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
       ctx.font = '20px system-ui'; ctx.fillStyle = '#dbe4ef'; ctx.textAlign = 'center';
@@ -63,13 +64,21 @@ export function vectorTool({ root, ecg: original }) {
         line(ctx,190-155*x,190-155*y,190+155*x,190+155*y,'#51617b',2);
         ctx.fillText(label,190+171*x,197+171*y);
       }
-      let prev;
+      // Stroke contiguous portions together and never bridge hidden windows.
+      let previous;
       for (const s of data) {
+        const code = codes[s.i];
+        if (previous !== code && previous != null) ctx.stroke();
+        if (!enabled[code]) { previous = null; continue; }
         const [x,y] = view(s.v);
-        const pt = [190+x*scale,190+y*scale];
-        if (prev && layers[codes[s.i]].checked) line(ctx,...prev,...pt,colors[codes[s.i]],3);
-        prev = pt;
+        if (previous !== code) {
+          ctx.beginPath(); ctx.strokeStyle = colors[code]; ctx.lineWidth = 3;
+        }
+        ctx.lineTo(190+x*scale,190+y*scale);
+        previous = code;
       }
+      if (previous != null) ctx.stroke();
+      if (!enabled[codes[now.i]]) return;
       const [x,y] = view(now.v);
       line(ctx,190,190,190+x*scale,190+y*scale,'white',4);
       ctx.beginPath(); ctx.arc(190+x*scale,190+y*scale,6,0,Math.PI*2); ctx.fill();

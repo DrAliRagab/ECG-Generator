@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateECG, getPreset, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF, renderSVG, describeTracing } from '../src/index.js';
+import { generateECG, getPreset, PRESETS, LEADS, checkSpec, buildReport, renderReportHTML, renderPDF, renderSVG, describeTracing } from '../src/index.js';
 import { recordingChain, filterCaption } from '../src/phys-recording.js';
 import { quizDeck, quizQuestion, quizMark } from '../src/training-quiz.js';
 import { hexAxes, vectorView, vectorWindows, vectorSample } from '../src/phys-vector.js';
@@ -10,6 +10,19 @@ const recording = (id, extras = {}) => generateECG({ ...getPreset(id).spec, seed
 const visible = e => e.beats.filter(b => b.t >= 0 && b.t < e.duration);
 const summary = e => JSON.stringify(describeTracing(e));
 const recorded = (recording,extras={}) => generateECG({seed:7,noise:false,fs:250,duration:5,recording,...extras},{includeVector:true});
+
+test('every preset supports combined physiology, electrode faults, filters and vector playback', () => {
+  for (const {id,spec} of PRESETS) {
+    const e = generateECG({...spec,seed:7,fs:250,
+      physiology:{age:'child',breathing:1.5,blockRate:110,ischaemia:'increasing'},
+      recording:{movement:'transport',contact:'intermittent',electrode:'RA',highPass:1,lowPass:35},
+    },{includeVector:true});
+    assert.deepEqual(Object.keys(e.leads).sort(),[...LEADS].sort(),id);
+    for (const samples of Object.values(e.leads)) assert.ok(samples.every(Number.isFinite),id);
+    assert.equal(vectorWindows(e).length,e.leads.I.length,id);
+    assert.match(summary(e),/RA contact: intermittent/,id);
+  }
+});
 
 function checkLimbs(e) {
   const {I,II,III,aVR,aVL,aVF} = e.leads;
@@ -212,6 +225,10 @@ test('DDD tracking ceiling, pacing site, undersensing and fallback intrinsic con
   assert.match(summary(vvi(1)),/undersensing/);
   const failed = generateECG({seed:7,rhythm:{pacing:{mode:'DDD',avDelay:80,rate:50,captureFailure:1}}});
   assert.ok(failed.sim.spikes.length>0 && visible(failed).length>10 && visible(failed).every(b=>b.kind==='conducted'));
+  const noCapture = generateECG({seed:7,physiology:{trackingLimit:90},rhythm:{
+    atrial:{rate:150},av:{block:'complete'},pacing:{mode:'DDD',captureFailure:1}}});
+  const spikes = noCapture.sim.spikes.filter(s=>s.chamber==='V');
+  assert.ok(spikes.length>3 && spikes.every((s,i)=>!i || s.t-spikes[i-1].t>=60/90));
 });
 test('vector rotation, timing and actual dipole projection across the existing 12 leads', () => {
   assert.equal(LEADS.length,12);
@@ -236,6 +253,11 @@ test('vector rotation, timing and actual dipole projection across the existing 1
   assert.ok(!vectorWindows(recording('normal',{heart:{p:{amplitude:0}}})).includes(1));
   assert.ok(!vectorWindows(recording('hyperk-sine')).includes(3));
   assert.ok(!vectorWindows(recording('vt')).includes(3));
+  const paced = recording('paced-ddd');
+  assert.ok(paced.sim.atrial.some(a=>a.kind==='paced' && a.waveDuration>=120));
+  const wideP = recording('normal',{heart:{hypertrophy:{lae:true}}});
+  const onset = wideP.sim.atrial.find(a=>a.t>=0).t;
+  assert.equal(vectorWindows(wideP)[Math.round((onset+.125)*wideP.fs)],1);
 });
 
 test('age profiles: age-specific intervals and flags, reproducible settings and overriding explicit values', () => {

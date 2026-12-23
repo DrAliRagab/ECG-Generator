@@ -42,6 +42,11 @@ Choose a preset, then use the buttons above the paper. For a first exercise, sel
 | **Timeline** | Load a teaching scenario, edit or reorder segments and generate a preview. Play it in Monitor or choose **Load into generator** to replace the current recording and enable the usual exports. |
 | **Show me why** | Toggle event layers, select a marker or step through a lead. The model supplies activation times. Peak locations and ST displacement are estimates from the chosen lead. |
 | **Compare** | Pick a teaching pair or two individual cases. Drag on either strip for linked calipers. Overlay the signals or highlight samples that differ by at least 0.10 mV. |
+| **Vectorcardiography** | Drag to rotate the 3D loop, isolate P or T and play at quarter speed. Switch leads to compare the projected voltage and recorded ECG at the same instant. |
+| **Physiology** | Choose an age and **Start from profile defaults**, or keep the current case and adjust orientation, respiratory variation and beat dynamics. Try intermittent pre-excitation every two impulses. |
+| **Artefacts** | Choose a contact fault and electrode, add movement or adjust filtering and calibration. Toggle the clean reference before applying. Test recognition with **Quiz → Artefacts**. |
+
+See the [physiology and recording guide](docs/PHYSIOLOGY.md) for example JSON, model assumptions and reference ranges.
 
 ### As a library
 
@@ -96,7 +101,7 @@ npm run gallery      # all 169 presets + index.html in out/gallery/
 1. **One 3-D cardiac dipole, projected to 12 leads.** Each wave (P, QRS parts, ST, T, U) is a vector-valued Gaussian, a 3-D extension of the ECGSYN morphology model. The Dower transform projects the vector to I, II and V1–V6, and III, aVR, aVL and aVF follow from Einthoven and Goldberger.
 2. **A conduction-system simulator.** Sinus and atrial pacemakers, an AV node with refractoriness and block patterns, escape pacemakers, ectopic foci, VT/VF mechanisms and artificial pacing run on a 1 ms clock.
 3. **Pathology as parameters.** Infarct territories and stages, bundle branch and fascicular blocks, WPW, hypertrophy, electrolytes, drugs and channelopathies are changes to the vectors and the rhythm. That is why they can be combined.
-4. **Guarantees for any spec.** Unknown options throw with the valid choices instead of being ignored. The requested QRS axis is the axis drawn. Voltages stay physiological. The reported numbers describe the tracing. `npm test` checks this over a parameter sweep and 400 random combinations.
+4. **Model checks.** Unknown options throw. `npm test` checks axis, voltage and measurement consistency over a parameter sweep and 400 random combinations. The reported numbers describe underlying events. Simulated recording faults and filtering can distort or obscure those events.
 
 ## Diagnosis library and further reading
 

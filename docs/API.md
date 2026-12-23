@@ -17,7 +17,7 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 - [Functions](#functions)
 - [The ECG object](#the-ecg-object)
 - [The spec](#the-spec)
-- [What the engine guarantees for any spec](#what-the-engine-guarantees-for-any-spec)
+- [Model behaviour and validation](#model-behaviour-and-validation)
 - [Render options](#render-options)
 - [PDF and HTML reports](#pdf-and-html-reports)
 - [Presets](#presets)
@@ -29,7 +29,7 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 | Function | Returns | Purpose |
 |---|---|---|
 | `createECG(options)` | `{ svg, ecg, spec, preset }` | One call: start from a preset, merge a spec over it, generate and render |
-| `generateECG(spec)` | `ECG` | Run the model: signals, events and measurements |
+| `generateECG(spec, options?)` | `ECG` | Run the model: signals, events and measurements. `{ includeVector: true }` also retains `vector.xyz` and `vector.projection`. |
 | `renderSVG(ecg, opts)` | `string` | Draw an ECG on paper as SVG (millimetre units) |
 | `renderPDF(ecg, opts)` | `Uint8Array` | A4 landscape report; `trueScale: true` prints the ECG on separate sheets and `reviewSheet: true` adds a fillable clinical review sheet |
 | `renderPDFCollection(items, meta)` | `Uint8Array` | Many ECGs in one PDF with bookmarks |
@@ -133,10 +133,12 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
                    "interpolated": false, "aberrancy": "auto", "runLength": 5, "runRate": 160, "ensure": true } ],
     "ventricular": { "mechanism": "none|vt|polymorphic-vt|torsades|bidirectional|aivr|junctional|vf|ventricular-flutter|asystole",
                      "rate": 170, "focus": "LV-apex", "retrogradeP": "none|before|buried|after", "vfAmplitude": 0.5 },
-    "pacing":  { "mode": "none|AAI|VVI|DDD|AOO|VOO", "rate": 60, "avDelay": 170, "captureFailure": 0, "bipolar": false }
+    "pacing":  { "mode": "none|AAI|VVI|DDD|AOO|VOO", "rate": 60, "avDelay": 170, "captureFailure": 0, "senseFailure": 0, "bipolar": false }
   },
   "segments": [ { "duration": 5, "rhythm": {...}, "heart": {...} }, { "duration": 5, "rhythm": { "ventricular": { "mechanism": "vf" } } } ],
   "noise": { "baseline": 0.03, "muscle": 0.004, "powerline": 0, "powerlineFreq": 50, "motion": 0 },   // or false
+  "physiology": { "age": "child", "breathing": 1.5, "qtAdaptation": 0.15 },  // optional example
+  "recording": { "contact": "pop", "electrode": "V2", "start": 2, "lowPass": 35 },  // optional example
   "leadReversal": "none|LA-RA|LA-LL|RA-LL|V1-V2|precordial-reversed|V1V2-high"
 }
 ```
@@ -147,18 +149,20 @@ Ventricular foci (for PVCs, VT and escape): `RVOT`, `RV-apex`, `RV-free-wall`, `
 
 Noise parameters must be finite numbers. Artefact amplitudes (`baseline`, `muscle`, `powerline`, `tremor`) accept 0–100 mV, `motion` accepts 0–1000 events per 10 s and frequencies (`baselineFreq`, `tremorFreq`, `powerlineFreq`) must be positive and at most 4000 Hz. These are input limits, not recommended settings.
 
-## What the engine guarantees for any spec
+The [physiology and recording guide](PHYSIOLOGY.md) describes the optional fields, processing order, parameter limits and examples. Settings apply across the recording. Explicit heart and rhythm parameters take precedence over profile defaults. `noise: false` disables ordinary noise independently of `recording`.
 
-These hold for every configuration, not only for the presets, and are checked by `npm test` (a parameter sweep plus 400 random combinations on a fixed seed):
+## Model behaviour and validation
+
+The following checks cover the underlying generator (`npm test` includes a parameter sweep plus 400 random combinations on a fixed seed). Orientation and habitus can further shift axes and amplitudes. Model measurements precede noise, calibration, clipping and filtering, which can alter measured voltages and apparent times on the paper.
 
 - **Nothing is silently ignored.** Every option name and enumerated value is validated (`checkSpec`). A misspelling such as `"territory": "apical"` or `"mechanism": "sinuss"` throws an error that lists the valid choices instead of quietly drawing something else. British spellings and common synonyms are accepted and normalised (`hyperkalaemia`, `af`, `chb`, `mobitz1`, `tdp`, `pvc`, ...). Numbers must be finite and inside a plausible range.
 - **The QRS axis you ask for is the axis the limb leads show** (within about 5 degrees) for normal conduction, over the full 360 degrees and with any horizontal rotation or LV hypertrophy: the engine solves for the main vector that gives the requested net axis. `qrs.axis` is the axis of normal ventricular activation; conditions that shift the axis in a patient shift it here in the same direction, and the reported axis is always the net QRS area of what is drawn. LAFB and LPFB set the axis themselves (about -60 and +115 degrees), LBBB moves it 20-30 degrees to the left, RVH moves it to the right, a Q-wave infarct moves it away from the infarct, and RBBB adds a wide terminal S in lead I that moves the net axis a little to the right while staying in the normal range (isolated RBBB at the default axis reports about +85 degrees; a marked shift needs an added fascicular block). The T-wave axis stays in the normal quadrant when the QRS axis is deviated, so axis deviation alone never looks like ischaemia; use `t.axisShift` to move it.
 - **Voltages stay physiological.** Normal hearts stay below LVH voltage criteria at every axis (Sokolow-Lyon about 2.9-3.3 mV); `lvh: 1` meets them. Stacked settings (hypertrophy x amplitude x rotation) are compressed smoothly towards a ceiling of about 5 mV in the chest leads and 3 mV in the limb leads rather than growing without limit. Severity scales are clamped to the ranges above; `true` means 1.
 - **Reported numbers describe the tracing.** P, QRS and T axes are read from the leads as recorded, so they change with limb-lead reversal and dextrocardia. QTc equals the requested value in a regular rhythm. Ventricular fibrillation reports no ventricular rate (`null`, not 0, which is asystole); ventricular flutter reports its own rate and no atrial rate.
-- **QT follows the rate slowly.** The QT of each beat adapts to a running average of the preceding cycles (QT hysteresis), so it does not jump from beat to beat in atrial fibrillation or after a single pause.
+- **QT follows the rate slowly by default.** The QT of each beat adapts to a running average of the preceding cycles (QT hysteresis). Use `physiology.qtAdaptation` to change the response.
 - **Subsidiary pacemakers stay subsidiary.** If the escape rates are left at their defaults and a slow atrial rate is requested (for example sinus bradycardia at 30/min), the default escape rates step down below it, so the result is the bradycardia that was asked for. Escape rates given explicitly are always used as given.
 - **Combined pathology keeps its parts.** A left-ventricular infarct removes the forces of its own territory only; the late right-ventricular force of RBBB (the R' in V1) and of RVH remain. Dextrocardia reverses the limb leads and also loses voltage across the left chest leads.
-- **Einthoven and Goldberger always hold**, and no sample is ever non-finite.
+- **Limb identities** hold for the physiological projections. Added common-mode interference, offsets and clipping can break them.
 
 The model is a single moving dipole with lead-local corrections. It reproduces the diagnostic pattern of each condition; it is not a simulation of an individual patient, and the tracings are for teaching and illustration only.
 

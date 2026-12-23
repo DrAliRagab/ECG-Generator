@@ -253,13 +253,14 @@
     <div class="row"><label>Mode</label><select data-path="rhythm.pacing.mode"><option value="none">None</option><option>AAI</option><option>VVI</option><option>DDD</option><option>AOO</option><option>VOO</option></select></div>
     <div class="row"><label>Rate / AV delay</label><div class="pair"><input type="number" data-path="rhythm.pacing.rate" data-type="number"><input type="number" data-path="rhythm.pacing.avDelay" data-type="number"></div></div>
     <div class="row"><label>Capture failure</label><input type="number" step="0.05" min="0" max="1" data-path="rhythm.pacing.captureFailure" data-type="number"></div>
+    <div class="row"><label for="senseFailure">VVI / DDD undersensing</label><input id="senseFailure" type="number" step="0.05" min="0" max="1" data-path="rhythm.pacing.senseFailure" data-type="number" title="Probability of missing an intrinsic ventricular activation"></div>
     <div class="checks"><label><input type="checkbox" data-path="rhythm.pacing.bipolar" data-type="bool"> Bipolar (small spikes)</label></div>
   </details>
 
   <details><summary>QRS & conduction</summary>
     <div class="row"><label>Frontal axis (°)</label><div class="range"><input type="range" min="-180" max="180" data-path="heart.qrs.axis" data-type="number"><output></output></div></div>
     <div class="row"><label>Transition (rot.)</label><div class="range"><input type="range" min="-40" max="40" data-path="heart.qrs.rotation" data-type="number" title="+ = counter-clockwise / early transition"><output></output></div></div>
-    <div class="row"><label>QRS width (ms)</label><div class="range"><input type="range" min="60" max="200" step="5" data-path="heart.qrs.duration" data-type="number"><output></output></div></div>
+    <div class="row"><label>QRS width (ms)</label><div class="range"><input type="range" min="50" max="220" step="5" data-path="heart.qrs.duration" data-type="number"><output></output></div></div>
     <div class="row"><label>QRS voltage ×</label><div class="range"><input type="range" min="0.2" max="2.5" step="0.05" data-path="heart.qrs.amplitude" data-type="number"><output></output></div></div>
     <div class="row"><label>RBBB</label><select data-path="heart.conduction.rbbb" data-type="json"><option value="false">No</option><option value="&quot;incomplete&quot;">Incomplete</option><option value="true">Complete</option></select></div>
     <div class="row"><label>WPW pathway</label><select data-path="heart.conduction.wpw" data-type="json"><option value="false">None</option><option value="&quot;left-lateral&quot;">Left lateral</option><option value="&quot;posteroseptal&quot;">Posteroseptal</option><option value="&quot;right-free-wall&quot;">Right free wall</option><option value="&quot;anteroseptal&quot;">Anteroseptal</option></select></div>
@@ -273,7 +274,7 @@
 
   <details><summary>Chamber enlargement</summary>
     <div class="row"><label>LVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.lvh" data-type="number"><output></output></div></div>
-    <div class="row"><label>RVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.rvh" data-type="number"><output></output></div></div>
+    <div class="row"><label id="rvForceLabel">RVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.rvh" data-type="number"><output></output></div></div>
     <div class="checks">
       <label><input type="checkbox" data-path="heart.hypertrophy.lvhStrain" data-type="bool"> LV strain</label>
       <label><input type="checkbox" data-path="heart.hypertrophy.rvhStrain" data-type="bool"> RV strain</label>

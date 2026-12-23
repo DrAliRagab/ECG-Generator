@@ -253,13 +253,14 @@
     <div class="row"><label>Mode</label><select data-path="rhythm.pacing.mode"><option value="none">None</option><option>AAI</option><option>VVI</option><option>DDD</option><option>AOO</option><option>VOO</option></select></div>
     <div class="row"><label>Rate / AV delay</label><div class="pair"><input type="number" data-path="rhythm.pacing.rate" data-type="number"><input type="number" data-path="rhythm.pacing.avDelay" data-type="number"></div></div>
     <div class="row"><label>Capture failure</label><input type="number" step="0.05" min="0" max="1" data-path="rhythm.pacing.captureFailure" data-type="number"></div>
+    <div class="row"><label for="senseFailure">VVI / DDD undersensing</label><input id="senseFailure" type="number" step="0.05" min="0" max="1" data-path="rhythm.pacing.senseFailure" data-type="number" title="Probability of missing an intrinsic ventricular activation"></div>
     <div class="checks"><label><input type="checkbox" data-path="rhythm.pacing.bipolar" data-type="bool"> Bipolar (small spikes)</label></div>
   </details>
 
   <details><summary>QRS & conduction</summary>
     <div class="row"><label>Frontal axis (°)</label><div class="range"><input type="range" min="-180" max="180" data-path="heart.qrs.axis" data-type="number"><output></output></div></div>
     <div class="row"><label>Transition (rot.)</label><div class="range"><input type="range" min="-40" max="40" data-path="heart.qrs.rotation" data-type="number" title="+ = counter-clockwise / early transition"><output></output></div></div>
-    <div class="row"><label>QRS width (ms)</label><div class="range"><input type="range" min="60" max="200" step="5" data-path="heart.qrs.duration" data-type="number"><output></output></div></div>
+    <div class="row"><label>QRS width (ms)</label><div class="range"><input type="range" min="50" max="220" step="5" data-path="heart.qrs.duration" data-type="number"><output></output></div></div>
     <div class="row"><label>QRS voltage ×</label><div class="range"><input type="range" min="0.2" max="2.5" step="0.05" data-path="heart.qrs.amplitude" data-type="number"><output></output></div></div>
     <div class="row"><label>RBBB</label><select data-path="heart.conduction.rbbb" data-type="json"><option value="false">No</option><option value="&quot;incomplete&quot;">Incomplete</option><option value="true">Complete</option></select></div>
     <div class="row"><label>WPW pathway</label><select data-path="heart.conduction.wpw" data-type="json"><option value="false">None</option><option value="&quot;left-lateral&quot;">Left lateral</option><option value="&quot;posteroseptal&quot;">Posteroseptal</option><option value="&quot;right-free-wall&quot;">Right free wall</option><option value="&quot;anteroseptal&quot;">Anteroseptal</option></select></div>
@@ -273,7 +274,7 @@
 
   <details><summary>Chamber enlargement</summary>
     <div class="row"><label>LVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.lvh" data-type="number"><output></output></div></div>
-    <div class="row"><label>RVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.rvh" data-type="number"><output></output></div></div>
+    <div class="row"><label id="rvForceLabel">RVH</label><div class="range"><input type="range" min="0" max="2" step="0.1" data-path="heart.hypertrophy.rvh" data-type="number"><output></output></div></div>
     <div class="checks">
       <label><input type="checkbox" data-path="heart.hypertrophy.lvhStrain" data-type="bool"> LV strain</label>
       <label><input type="checkbox" data-path="heart.hypertrophy.rvhStrain" data-type="bool"> RV strain</label>
@@ -1498,7 +1499,7 @@ function checkedSettings(group, settings, fields) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${group} must be an object`);
   const result = {};
   for (const [key, value] of Object.entries(settings)) {
-    if (!Object.hasOwn(fields,key)) throw new Error(`Unknown ${group} option: ${key}`);
+    if (!Object.hasOwn(fields,key)) throw new Error(`Unknown ${group} option: ${key}. Choose ${Object.keys(fields).join(', ')}`);
     const [,min,max,step] = fields[key];
     if (Array.isArray(min)) {
       if (!min.includes(value)) throw new Error(`${group}.${key}: choose ${min.join(', ')}`);
@@ -1849,6 +1850,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
     aPaceNext: null,
     vPaceNext: null,
     dddVdue: null,
+    lastDDDSpike: -Infinity,
     alt: 0,
     segIndex: -1,
     vaRetro: null,
@@ -1891,7 +1893,8 @@ function simulate(spec, rng, requireMultiple = new Set()) {
       const due = t + r.pacing.avDelay / 1000;
       // Illustrative upper-rate behaviour: drop a tracking request that
       // would pace the ventricles sooner than the programmed interval.
-      if (!dynamics.trackingLimit || due - st.lastV >= 60 / dynamics.trackingLimit) st.dddVdue = due;
+      const last = Math.max(st.lastDDDSpike,st.lastVsensed);
+      if (!dynamics.trackingLimit || due - last >= 60 / dynamics.trackingLimit) st.dddVdue = due;
     }
     // Any non-sinus atrial depolarisation that reaches the SA node resets it
     if (kind === 'paced' || kind === 'retrograde' || kind === 'pac') st.sinusNext = t + sinusRR(t, r);
@@ -2269,6 +2272,7 @@ function simulate(spec, rng, requireMultiple = new Set()) {
         const conductedSoon = pendingV.some((p) => p.kind === 'conducted' && p.t <= t + 0.001);
         if (!conductedSoon) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
+          st.lastDDDSpike = t;
           // Failed capture leaves the slower intrinsic impulse intact.
           if (rng() >= pm.captureFailure && ventDepol(t + 0.002, 'paced', { focus: pacedFocus })) {
             for (let i = pendingV.length - 1; i >= 0; i--) {
@@ -3018,6 +3022,7 @@ function generateECG(spec = {}, { includeVector = false } = {}) {
     const opts = { kind, axis: a.axis, variation: { amp: 1 + 0.03 * rng.normal() } };
     if (a.shape) { opts.pd = [100, 80, 120][a.shape]; opts.variation.amp *= [1, 0.75, 1.3][a.shape]; }
     const p = buildP(heart, opts);
+    if (includeVector) a.waveDuration = p.duration;
     if (spec.physiology) orientComponents(p.components, spec.physiology, Math.sin(2*Math.PI*r.atrial.respRate*a.t/60));
     placed.push({ origin: a.t, components: p.components, type: 'P' });
   }
@@ -3109,7 +3114,7 @@ function segmentMeasurements(ecg) {
       .map(e => ({ ...e, t: e.t - start, seg: 0 }));
     const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
       atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
-    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology);
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology, start);
   });
 }
 
@@ -3145,7 +3150,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function measure(sim, beats, duration, projection, reversal, physiology) {
+function measure(sim, beats, duration, projection, reversal, physiology, start = 0) {
   const vIn = sim.ventricular.filter((v) => v.t >= 0 && v.t <= duration);
   const aIn = sim.atrial.filter((a) => a.t >= 0 && a.t <= duration && a.kind !== 'retrograde');
   const rrs = [];
@@ -3213,7 +3218,7 @@ function measure(sim, beats, duration, projection, reversal, physiology) {
   const sinusP = sim.atrial.find((a) => a.t >= 0 && (a.kind === 'sinus' || a.kind === 'ectopic'));
   if (sinusP && !noP && !allVF) {
     const p = buildP(sim.segments[sinusP.seg].heart, { kind: sinusP.kind === 'sinus' ? 'sinus' : 'ectopic', axis: sinusP.axis });
-    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*sinusP.t/60));
+    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*(start+sinusP.t)/60));
     pAxis = hexAxis(netVector(p.components.slice(0, 2), () => true), projection, reversal);
   }
   return {
@@ -6858,7 +6863,7 @@ function vectorWindows(ecg) {
     const { heart, rhythm } = ecg.sim.segments[a.seg];
     if (['fib','flutter'].includes(a.kind) || rhythm.ventricular.mechanism === 'vf' ||
         heart.conditions.hyperkalemia >= 3 || !heart.p.amplitude) continue;
-    mark(a.t, a.t + heart.p.duration / 1000, 1);
+    if (a.waveDuration) mark(a.t, a.t + a.waveDuration / 1000, 1);
   }
   for (const b of ecg.beats) mark(b.t, b.t + b.qrsDuration / 1000, 2);
   return codes;
@@ -6897,7 +6902,7 @@ function vectorTool({ root, ecg: original }) {
       <canvas width="1400" height="200" id="vectorTrace" aria-label="Projection and recorded ECG"></canvas>
       <span style="color:#57d5ef">Dipole projection</span> · <span style="color:#ffb256">Recorded ECG</span>
     </div>
-    <p>Drag the spatial view or use the sliders. Each loop shows the same two-second window. X points left, Y inferiorly and Z posteriorly. Colours show approximate model timing, including overlapping activity. The hexaxial arrow follows the instantaneous I/aVF direction, not the mean QRS axis.</p>
+    <p>Drag the spatial view or use the sliders. Hide QRS to enlarge smaller loops. All four views scale together over a two-second window. X points left, Y inferiorly and Z posteriorly. Colours show approximate model timing, including overlapping activity. The hexaxial arrow follows the instantaneous I/aVF direction.</p>
     <p>The projection is the dot product of the simulated dipole and selected lead vector. Local waves, pacer spikes, noise and recording effects can make the measured voltage differ.</p>`;
   const lead = get('vectorLead'), time = get('vectorTime'), yaw = get('yaw'), tilt = get('tilt');
   lead.value = 'II';
@@ -6918,15 +6923,16 @@ function vectorTool({ root, ecg: original }) {
     const count = Math.min(codes.length, Math.round(2 * ecg.fs));
     const start = Math.max(0, Math.min(codes.length - count, now.i - Math.floor(count / 2)));
     const data = [];
-    let magnitude = 0.3, voltage = 0.4;
+    const enabled = layers.map(el => el.checked);
+    let magnitude = 0.01, voltage = 0.4;
     for (let k = start; k < start + count; k++) {
       const s = sample(k);
       data.push(s);
-      magnitude = Math.max(magnitude, Math.hypot(...s.v));
+      if (enabled[codes[k]]) magnitude = Math.max(magnitude, Math.hypot(...s.v));
       voltage = Math.max(voltage, Math.abs(s.projected), Math.abs(s.recorded));
     }
     const scale = 155 / magnitude;
-    get('vectorReadout').textContent = `${(now.i / ecg.fs).toFixed(3)} s · ${lead.value} · projected ${now.projected.toFixed(3)} mV · recorded ${now.recorded.toFixed(3)} mV · axis ${now.angle == null ? '—' : Math.round(now.angle) + '°'}`;
+    get('vectorReadout').textContent = `${(now.i / ecg.fs).toFixed(3)} s · ${lead.value} · projected ${now.projected.toFixed(3)} mV · recorded ${now.recorded.toFixed(3)} mV · axis ${now.angle == null ? '—' : Math.round(now.angle) + '°'} · loop radius ${magnitude.toFixed(2)} mV`;
     plots.forEach(ctx => {
       ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
       ctx.font = '20px system-ui'; ctx.fillStyle = '#dbe4ef'; ctx.textAlign = 'center';
@@ -6939,13 +6945,21 @@ function vectorTool({ root, ecg: original }) {
         line(ctx,190-155*x,190-155*y,190+155*x,190+155*y,'#51617b',2);
         ctx.fillText(label,190+171*x,197+171*y);
       }
-      let prev;
+      // Stroke contiguous portions together and never bridge hidden windows.
+      let previous;
       for (const s of data) {
+        const code = codes[s.i];
+        if (previous !== code && previous != null) ctx.stroke();
+        if (!enabled[code]) { previous = null; continue; }
         const [x,y] = view(s.v);
-        const pt = [190+x*scale,190+y*scale];
-        if (prev && layers[codes[s.i]].checked) line(ctx,...prev,...pt,colors[codes[s.i]],3);
-        prev = pt;
+        if (previous !== code) {
+          ctx.beginPath(); ctx.strokeStyle = colors[code]; ctx.lineWidth = 3;
+        }
+        ctx.lineTo(190+x*scale,190+y*scale);
+        previous = code;
       }
+      if (previous != null) ctx.stroke();
+      if (!enabled[codes[now.i]]) return;
       const [x,y] = view(now.v);
       line(ctx,190,190,190+x*scale,190+y*scale,'white',4);
       ctx.beginPath(); ctx.arc(190+x*scale,190+y*scale,6,0,Math.PI*2); ctx.fill();
@@ -7408,6 +7422,7 @@ function specToUi() {
   const eff = effective();
   for (const el of $$('[data-path]')) writeVal(el, getPath(eff, el.dataset.path));
   const r = eff.rhythm, h = eff.heart, c = h.conditions || {};
+  $('#rvForceLabel').textContent = c.paediatric ? 'RV force' : 'RVH';
   // escape
   const esc = r.escape;
   let type = 'none', rate = 40;
@@ -7740,28 +7755,26 @@ function setupTraining() {
   }
   function applySpec(spec) {
     close();
+    const selector = $('#preset');
+    let custom = selector.querySelector('option[value=""]');
+    if (!custom) {
+      custom = new Option('Custom ECG', '');
+      custom.disabled = true;
+      selector.prepend(custom);
+    }
+    custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
+    selector.value = '';
+    state.presetRef = null;
     state.spec = clone(spec);
-    ui('title').value = '';
+    ui('title').value = 'Custom ECG';
     specToUi();
     generate();
   }
   function applyScenario(spec) {
-    close();
-    const selector = $('#preset');
-    if (!selector.querySelector('option[value=""]')) {
-      const custom = new Option('Custom timeline', '');
-      custom.disabled = true;
-      selector.prepend(custom);
-    }
-    selector.value = '';
-    state.presetRef = null;
-    state.spec = clone(spec);
     ui('layout').value = 'strip';
     ui('leads').value = 'II,V3';
     ui('rowDuration').value = '10';
-    ui('title').value = 'Custom ECG';
-    specToUi();
-    generate();
+    applySpec(spec);
   }
   const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool,
     Vectorcardiography: vectorTool, Physiology: physiologyTool, Artefacts: artefactTool };

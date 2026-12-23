@@ -6,7 +6,7 @@ These are illustrative models for synthetic ECG teaching. They have not been cli
 
 Use **Vectorcardiography** to scrub time, select a standard lead, rotate the 3D loop and follow the frontal, horizontal, sagittal and hexaxial views. `generateECG(spec, { includeVector: true })` retains `ecg.vector.xyz` (three synchronized Float32 arrays: left, inferior, posterior) and `ecg.vector.projection` (the existing lead matrix including electrode swaps). The model dipole precedes local wave additions, pacing spikes and recording effects. Its dot product with the selected lead can therefore differ from the recorded trace.
 
-The cursor shows the instantaneous I/aVF direction. Very small vectors have no displayed direction. P, QRS and T colours identify approximate time windows in the **total** vector, with QRS taking precedence. Fused or obscured waves cannot be separated by this display.
+The cursor shows the instantaneous I/aVF direction. Very small vectors have no displayed direction. P, QRS and T colours identify approximate time windows in the **total** vector, with QRS taking precedence. Fused or obscured waves cannot be separated by this display. Leave just P or T selected to magnify the smaller loops. The displayed radius updates with the selection; the time cursor and measured voltage still follow the full signal.
 
 ## Age and orientation
 

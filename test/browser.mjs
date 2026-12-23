@@ -239,6 +239,10 @@ function checkApp(presets) {
   change('#vectorLead','V2');
   change('#yaw',90,'input');
   check(el('#vectorReadout').textContent.includes('0.000 s · V2') && el('#vectorLead').options.length === 12, 'vector scrub and standard lead projection');
+  const radius = () => Number(el('#vectorReadout').textContent.match(/loop radius ([\d.]+)/)[1]);
+  const allLoops = radius();
+  for (const layer of document.querySelectorAll('.vectorBoard input')) if (layer.value !== '1') layer.click();
+  check(radius() < allLoops && radius() > .01, 'isolated P loop magnified');
   el('#vectorPlay').click();
   clock += 400;
   frame(clock);
@@ -307,6 +311,8 @@ function checkApp(presets) {
   check(el('#settingsInfo').textContent.includes('Neonate') && el('#settingsStatus').textContent.includes('PR 90'), 'age preview');
   el('#applySettings').click();
   check(JSON.parse(el('#json').value).physiology.age === 'neonatal' && title() === 'Custom ECG','applied age');
+  check(el('[data-path="heart.qrs.duration"]').value === '50' && el('#rvForceLabel').textContent==='RV force' &&
+    el('#preset').value === '', 'neonatal sidebar matches profile');
   tool('Artefacts');
   change('#param-contact','intermittent');
   el('#previewSettings').click();

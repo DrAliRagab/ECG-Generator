@@ -297,6 +297,7 @@ function specToUi() {
   const eff = effective();
   for (const el of $$('[data-path]')) writeVal(el, getPath(eff, el.dataset.path));
   const r = eff.rhythm, h = eff.heart, c = h.conditions || {};
+  $('#rvForceLabel').textContent = c.paediatric ? 'RV force' : 'RVH';
   // escape
   const esc = r.escape;
   let type = 'none', rate = 40;
@@ -629,28 +630,26 @@ function setupTraining() {
   }
   function applySpec(spec) {
     close();
+    const selector = $('#preset');
+    let custom = selector.querySelector('option[value=""]');
+    if (!custom) {
+      custom = new Option('Custom ECG', '');
+      custom.disabled = true;
+      selector.prepend(custom);
+    }
+    custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
+    selector.value = '';
+    state.presetRef = null;
     state.spec = clone(spec);
-    ui('title').value = '';
+    ui('title').value = 'Custom ECG';
     specToUi();
     generate();
   }
   function applyScenario(spec) {
-    close();
-    const selector = $('#preset');
-    if (!selector.querySelector('option[value=""]')) {
-      const custom = new Option('Custom timeline', '');
-      custom.disabled = true;
-      selector.prepend(custom);
-    }
-    selector.value = '';
-    state.presetRef = null;
-    state.spec = clone(spec);
     ui('layout').value = 'strip';
     ui('leads').value = 'II,V3';
     ui('rowDuration').value = '10';
-    ui('title').value = 'Custom ECG';
-    specToUi();
-    generate();
+    applySpec(spec);
   }
   const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool,
     Vectorcardiography: vectorTool, Physiology: physiologyTool, Artefacts: artefactTool };

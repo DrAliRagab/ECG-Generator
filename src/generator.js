@@ -55,6 +55,7 @@ export function generateECG(spec = {}, { includeVector = false } = {}) {
     const opts = { kind, axis: a.axis, variation: { amp: 1 + 0.03 * rng.normal() } };
     if (a.shape) { opts.pd = [100, 80, 120][a.shape]; opts.variation.amp *= [1, 0.75, 1.3][a.shape]; }
     const p = buildP(heart, opts);
+    if (includeVector) a.waveDuration = p.duration;
     if (spec.physiology) orientComponents(p.components, spec.physiology, Math.sin(2*Math.PI*r.atrial.respRate*a.t/60));
     placed.push({ origin: a.t, components: p.components, type: 'P' });
   }
@@ -146,7 +147,7 @@ export function segmentMeasurements(ecg) {
       .map(e => ({ ...e, t: e.t - start, seg: 0 }));
     const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
       atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
-    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology);
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology, start);
   });
 }
 
@@ -182,7 +183,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function measure(sim, beats, duration, projection, reversal, physiology) {
+function measure(sim, beats, duration, projection, reversal, physiology, start = 0) {
   const vIn = sim.ventricular.filter((v) => v.t >= 0 && v.t <= duration);
   const aIn = sim.atrial.filter((a) => a.t >= 0 && a.t <= duration && a.kind !== 'retrograde');
   const rrs = [];
@@ -250,7 +251,7 @@ function measure(sim, beats, duration, projection, reversal, physiology) {
   const sinusP = sim.atrial.find((a) => a.t >= 0 && (a.kind === 'sinus' || a.kind === 'ectopic'));
   if (sinusP && !noP && !allVF) {
     const p = buildP(sim.segments[sinusP.seg].heart, { kind: sinusP.kind === 'sinus' ? 'sinus' : 'ectopic', axis: sinusP.axis });
-    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*sinusP.t/60));
+    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*(start+sinusP.t)/60));
     pAxis = hexAxis(netVector(p.components.slice(0, 2), () => true), projection, reversal);
   }
   return {

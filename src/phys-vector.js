@@ -22,7 +22,7 @@ export function vectorWindows(ecg) {
     const { heart, rhythm } = ecg.sim.segments[a.seg];
     if (['fib','flutter'].includes(a.kind) || rhythm.ventricular.mechanism === 'vf' ||
         heart.conditions.hyperkalemia >= 3 || !heart.p.amplitude) continue;
-    mark(a.t, a.t + heart.p.duration / 1000, 1);
+    if (a.waveDuration) mark(a.t, a.t + a.waveDuration / 1000, 1);
   }
   for (const b of ecg.beats) mark(b.t, b.t + b.qrsDuration / 1000, 2);
   return codes;

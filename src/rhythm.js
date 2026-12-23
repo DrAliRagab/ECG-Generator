@@ -150,6 +150,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
     aPaceNext: null,
     vPaceNext: null,
     dddVdue: null,
+    lastDDDSpike: -Infinity,
     alt: 0,
     segIndex: -1,
     vaRetro: null,
@@ -192,7 +193,8 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
       const due = t + r.pacing.avDelay / 1000;
       // Illustrative upper-rate behaviour: drop a tracking request that
       // would pace the ventricles sooner than the programmed interval.
-      if (!dynamics.trackingLimit || due - st.lastV >= 60 / dynamics.trackingLimit) st.dddVdue = due;
+      const last = Math.max(st.lastDDDSpike,st.lastVsensed);
+      if (!dynamics.trackingLimit || due - last >= 60 / dynamics.trackingLimit) st.dddVdue = due;
     }
     // Any non-sinus atrial depolarisation that reaches the SA node resets it
     if (kind === 'paced' || kind === 'retrograde' || kind === 'pac') st.sinusNext = t + sinusRR(t, r);
@@ -570,6 +572,7 @@ export function simulate(spec, rng, requireMultiple = new Set()) {
         const conductedSoon = pendingV.some((p) => p.kind === 'conducted' && p.t <= t + 0.001);
         if (!conductedSoon) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
+          st.lastDDDSpike = t;
           // Failed capture leaves the slower intrinsic impulse intact.
           if (rng() >= pm.captureFailure && ventDepol(t + 0.002, 'paced', { focus: pacedFocus })) {
             for (let i = pendingV.length - 1; i >= 0; i--) {

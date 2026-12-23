@@ -18,6 +18,7 @@ npm run build     # rebuild dist/ecg-generator.html (commit it with your change)
 npm run test:browser  # exercise the rebuilt file in Chrome (override executable with CHROME_BIN)
 npm run test:coverage # Node 22.8+; runs all Node suites with src/*.js coverage thresholds
 npm run test:training # Node 22.8+; enforces 100% lines, branches and functions for src/training-*.js
+npm run test:physiology # Node 22.8+; same 100% thresholds for src/phys-*.js
 npm run test:types    # strict public API checks; npm fetches the pinned TypeScript compiler
 npm start         # web UI at http://localhost:5173
 ```
