@@ -3,18 +3,19 @@ import { getPreset } from '../src/presets.js';
 import { scenarios, timelineSpec, timelinePresets, editTimeline } from '../src/training-timeline.js';
 import { toolText, toolPaper } from './tools.js';
 
-export function timelineTool({ root, ecg, open, applyScenario, data }) {
+export function timelineTool({ root, ecg, open, applyScenario, data, timelineDraft, saveDraft }) {
   const get = id => root.querySelector('#' + id);
   const options = timelinePresets.map(p => `<option value="${p.id}">${toolText(p.name)}</option>`).join('');
-  let rows = data?.rows, recording;
+  let rows = data?.rows ?? timelineDraft, recording;
   root.innerHTML = `<div class="toolrow"><label>Scenario <select id="scenario">${Object.keys(scenarios).map(s => `<option>${s}</option>`).join('')}</select></label>
     <button id="loadScenario">Load example</button><button id="addSegment">Add segment</button>
     <button class="primary" id="previewTimeline">Generate preview</button>
     <button id="playTimeline">Play</button><button id="applyTimeline">Load into generator</button></div>
-    <p>Set each length in seconds (120 s total maximum). Examples compress time for teaching. Segments use each preset’s rhythm and heart, with recording-wide default noise and standard lead placement.</p>
+    <p>Set each length in seconds (120 s total maximum). This draft stays here until you reload the page. Examples compress time for teaching. Segments use each preset’s rhythm and heart, with recording-wide default noise and standard lead placement.</p>
     <output id="totalTime"></output><div id="timeBar"></div><div id="segments"></div>
     <div id="segmentTable"></div><div class="sheet" id="timelinePaper"></div>`;
   function invalidate() {
+    saveDraft(rows);
     recording = null;
     get('playTimeline').disabled = get('applyTimeline').disabled = true;
     for (const id of ['timeBar','timelinePaper','segmentTable']) get(id).replaceChildren();

@@ -23,6 +23,8 @@ jobs:
         if: matrix.node != 22
       - run: npm run test:coverage
         if: matrix.node == 22
+      - run: npm run test:training
+        if: matrix.node == 22
       - run: npm run test:types
         if: matrix.node == 22
       - run: npm run build

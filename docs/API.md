@@ -182,6 +182,8 @@ SVG coordinates are millimetres, so printing at 100 % gives a true 25 mm/s, 10 m
 
 Unknown layouts, named themes and paper styles throw. Use finite, positive dimensions and speeds up to 1000, with at least 0.1 s per strip row. A strip needs at least one lead. Set `rhythmLeads: []` to omit the optional rhythm rows in a 12-lead layout.
 
+`renderSVG(ecg, { onCell })` calls `onCell` with the geometry of each rendered lead window, including repeated rhythm rows. `lead` includes any inversion prefix. `x`, `right`, `top`, `bottom` and `base` are SVG coordinates in mm; `t0` and `t1` are recording times in seconds. Map a time `t` and displayed voltage `v` in mV to `(x + (t - t0) * speed, base - v * gain)`. The callback receives a copy and leaves ordinary SVG output unchanged.
+
 ## PDF and HTML reports
 
 The PDF writer is built in (no dependencies). PDFs use the standard Helvetica font and are not compressed unless you pass a deflate function.

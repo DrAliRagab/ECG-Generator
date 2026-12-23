@@ -23,7 +23,7 @@ export function monitorTool({ root, ecg, display, data, download, open }) {
       <button id="switchRhythm">Change rhythm</button>
       <button id="defib">Defibrillation example</button><button id="cardiovert">Cardioversion example</button></div>
     <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Alarm limits: below 50 or above 120 bpm, no QRS for 3 s, or simulated VF/flutter.</p>
-    <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop recording before switching cases.</p>`;
+    <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop and save before leaving the monitor or changing cases.</p>`;
   const canvas = get('traces'), ctx = canvas.getContext('2d'), slider = get('reviewTime');
   if (data?.rows) {
     const back = document.createElement('button');
@@ -69,7 +69,8 @@ export function monitorTool({ root, ecg, display, data, download, open }) {
       ctx.fillText(lead, 10, r * row + 22);
     });
     get('monitorRate').textContent = `${status.rate ?? '—'} bpm`;
-    get('monitorName').textContent = `${name} · Segment ${status.segment + 1}`;
+    const segmentName = current === original && data?.rows ? getPreset(data.rows[status.segment].id).name : name;
+    get('monitorName').textContent = `${segmentName} · Segment ${status.segment + 1}`;
     get('monitorAlarm').textContent = get('alarms').checked ? status.alarm : 'Alarms off';
     get('monitorTime').textContent = `${status.time.toFixed(1)} / ${current.duration} s${paused ? ' · Paused' : ''}${frozen != null ? ' · Frozen' : ''}${recording ? ' · Recording' : ''}`;
   }

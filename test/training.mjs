@@ -27,6 +27,9 @@ test('all nine comparisons use common background, preserve pathology and never e
   assert.equal(b.seed,42);
   assert.equal(b.fs,1000);
   assert.deepEqual(a.leads,original.leads);
+  const segmented = generateECG({ seed: 7, duration: 4, segments: [{ duration: 2, heart: { qrs: { axis: -40 } } }, { duration: 2 }] });
+  const [unchanged] = comparisonCases(segmented,[''],[7],true,true);
+  assert.deepEqual(unchanged.leads,segmented.leads);
   assert.equal(JSON.stringify(original.spec),before);
   assert.deepEqual(comparisonWindow(a,a,'II',2,5,0.1).changed,[]);
 });
@@ -127,9 +130,9 @@ test('monitor: rate and rhythm alarms clear at restart', () => {
 test('quiz bank: unique options, generated numeric keys, grading and complete interpretations', () => {
   assert.equal(quizTopics.length, 10);
   for (const advanced of [true, false]) for (const topic of quizTopics) {
-    const cards = quizDeck(topic, advanced, 6, {}, 10);
+    const cards = quizDeck(topic, advanced, 6, {}, 10, () => 0.37);
     for (const [i, card] of cards.entries()) {
-      const { fields, ecg } = quizQuestion({ ...card, seed: i }, advanced);
+      const { fields, ecg } = quizQuestion({ ...card, seed: i }, advanced, () => 0.47);
       assert.equal(fields.length, topic === 'Full interpretation' ? 7 : 1);
       assert.ok(quizMark(fields, fields.map(f => f.answers.at(-1).toUpperCase())).every(Boolean));
       assert.ok(!quizMark(fields, fields.map(() => '')).some(Boolean));

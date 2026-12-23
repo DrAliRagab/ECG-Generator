@@ -20,7 +20,8 @@ export function toolText(value) {
 
 export function measureTool({ root, ecg, display, download }) {
   root.innerHTML = `<div class="toolrow">
-    <label>Tool <select id="interval"><option>RR</option><option>PR</option><option>QRS</option><option>QT</option><option>Voltage</option><option>Arrow</option><option>Pan</option></select></label>
+    <label>Tool <select id="interval"><option>RR</option><option>PR</option><option>QRS</option><option>QT</option><option>Voltage</option><option>Arrow</option></select></label>
+    <label><input type="checkbox" id="panPaper"> Pan</label>
     <label><input type="checkbox" id="march"> March</label>
     <label><input type="checkbox" id="model"> Compare with model</label>
     <label>Zoom <input id="zoom" type="range" min="100" max="600" step="25" value="100"></label>
@@ -99,8 +100,8 @@ export function measureTool({ root, ecg, display, download }) {
   svg.style.touchAction = 'none';
   svg.onpointerdown = e => {
     if (e.button !== 0) return;
-    if (svg.hasPointerCapture(e.pointerId) || e.isTrusted) svg.setPointerCapture(e.pointerId);
-    if (mode.value === 'Pan') {
+    if (e.isTrusted) svg.setPointerCapture(e.pointerId);
+    if (get('panPaper').checked) {
       pan = [e.clientX + sheet.scrollLeft, e.clientY + sheet.scrollTop]; return;
     }
     const p = paperPoint(svg, e);
@@ -115,10 +116,12 @@ export function measureTool({ root, ecg, display, download }) {
     if (e.type === 'pointerup') pan = drag = null;
   };
   svg.onpointercancel = () => { pan = drag = null; };
+  get('panPaper').onchange = () => { svg.style.cursor = get('panPaper').checked ? 'grab' : 'crosshair'; };
   mode.onchange = () => {
     a = b = editing = null;
     get('correction').hidden = mode.value !== 'QT';
-    svg.style.cursor = mode.value === 'Pan' ? 'grab' : 'crosshair';
+    get('panPaper').checked = false;
+    get('panPaper').onchange();
     draw();
   };
   mode.onchange();

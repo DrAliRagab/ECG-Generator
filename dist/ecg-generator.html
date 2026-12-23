@@ -74,7 +74,8 @@
   #training::backdrop { background:#181a20 }
   #training h2 { font-size:17px; margin:0 auto 0 0 }
   #training .toolhead { position:sticky; top:0; background:var(--bg); padding:10px 0; margin:0; border-bottom:1px solid var(--line); z-index:2 }
-  #training label { display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap }
+  #training label { display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap; min-width:0; max-width:100% }
+  #training :disabled, #toolButtons :disabled { opacity:.6; cursor:default }
   #training label[hidden] { display:none }
   .telemetry { background:#061612; color:#96f8bd; padding:6px 12px; border-radius:8px; font:15px monospace }
   #monitorRate { font-size:26px; margin-right:10px }
@@ -5451,7 +5452,8 @@ function toolText(value) {
 
 function measureTool({ root, ecg, display, download }) {
   root.innerHTML = `<div class="toolrow">
-    <label>Tool <select id="interval"><option>RR</option><option>PR</option><option>QRS</option><option>QT</option><option>Voltage</option><option>Arrow</option><option>Pan</option></select></label>
+    <label>Tool <select id="interval"><option>RR</option><option>PR</option><option>QRS</option><option>QT</option><option>Voltage</option><option>Arrow</option></select></label>
+    <label><input type="checkbox" id="panPaper"> Pan</label>
     <label><input type="checkbox" id="march"> March</label>
     <label><input type="checkbox" id="model"> Compare with model</label>
     <label>Zoom <input id="zoom" type="range" min="100" max="600" step="25" value="100"></label>
@@ -5530,8 +5532,8 @@ function measureTool({ root, ecg, display, download }) {
   svg.style.touchAction = 'none';
   svg.onpointerdown = e => {
     if (e.button !== 0) return;
-    if (svg.hasPointerCapture(e.pointerId) || e.isTrusted) svg.setPointerCapture(e.pointerId);
-    if (mode.value === 'Pan') {
+    if (e.isTrusted) svg.setPointerCapture(e.pointerId);
+    if (get('panPaper').checked) {
       pan = [e.clientX + sheet.scrollLeft, e.clientY + sheet.scrollTop]; return;
     }
     const p = paperPoint(svg, e);
@@ -5546,10 +5548,12 @@ function measureTool({ root, ecg, display, download }) {
     if (e.type === 'pointerup') pan = drag = null;
   };
   svg.onpointercancel = () => { pan = drag = null; };
+  get('panPaper').onchange = () => { svg.style.cursor = get('panPaper').checked ? 'grab' : 'crosshair'; };
   mode.onchange = () => {
     a = b = editing = null;
     get('correction').hidden = mode.value !== 'QT';
-    svg.style.cursor = mode.value === 'Pan' ? 'grab' : 'crosshair';
+    get('panPaper').checked = false;
+    get('panPaper').onchange();
     draw();
   };
   mode.onchange();
@@ -5867,7 +5871,7 @@ function monitorTool({ root, ecg, display, data, download, open }) {
       <button id="switchRhythm">Change rhythm</button>
       <button id="defib">Defibrillation example</button><button id="cardiovert">Cardioversion example</button></div>
     <p>Examples play a scripted conversion to sinus rhythm at 6 s. No shock physics or treatment guidance. The recording loops; the trace breaks at each restart. Rate uses recent QRS events. Alarm limits: below 50 or above 120 bpm, no QRS for 3 s, or simulated VF/flutter.</p>
-    <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop recording before switching cases.</p>`;
+    <p>Freeze holds the display while playback continues. Record saves up to 60 simulated seconds of the selected leads in mV. Stop and save before leaving the monitor or changing cases.</p>`;
   const canvas = get('traces'), ctx = canvas.getContext('2d'), slider = get('reviewTime');
   if (data?.rows) {
     const back = document.createElement('button');
@@ -5913,7 +5917,8 @@ function monitorTool({ root, ecg, display, data, download, open }) {
       ctx.fillText(lead, 10, r * row + 22);
     });
     get('monitorRate').textContent = `${status.rate ?? '—'} bpm`;
-    get('monitorName').textContent = `${name} · Segment ${status.segment + 1}`;
+    const segmentName = current === original && data?.rows ? getPreset(data.rows[status.segment].id).name : name;
+    get('monitorName').textContent = `${segmentName} · Segment ${status.segment + 1}`;
     get('monitorAlarm').textContent = get('alarms').checked ? status.alarm : 'Alarms off';
     get('monitorTime').textContent = `${status.time.toFixed(1)} / ${current.duration} s${paused ? ' · Paused' : ''}${frozen != null ? ' · Frozen' : ''}${recording ? ' · Recording' : ''}`;
   }
@@ -6041,18 +6046,19 @@ function editTimeline(rows, index, action) {
 
 
 
-function timelineTool({ root, ecg, open, applyScenario, data }) {
+function timelineTool({ root, ecg, open, applyScenario, data, timelineDraft, saveDraft }) {
   const get = id => root.querySelector('#' + id);
   const options = timelinePresets.map(p => `<option value="${p.id}">${toolText(p.name)}</option>`).join('');
-  let rows = data?.rows, recording;
+  let rows = data?.rows ?? timelineDraft, recording;
   root.innerHTML = `<div class="toolrow"><label>Scenario <select id="scenario">${Object.keys(scenarios).map(s => `<option>${s}</option>`).join('')}</select></label>
     <button id="loadScenario">Load example</button><button id="addSegment">Add segment</button>
     <button class="primary" id="previewTimeline">Generate preview</button>
     <button id="playTimeline">Play</button><button id="applyTimeline">Load into generator</button></div>
-    <p>Set each length in seconds (120 s total maximum). Examples compress time for teaching. Segments use each preset’s rhythm and heart, with recording-wide default noise and standard lead placement.</p>
+    <p>Set each length in seconds (120 s total maximum). This draft stays here until you reload the page. Examples compress time for teaching. Segments use each preset’s rhythm and heart, with recording-wide default noise and standard lead placement.</p>
     <output id="totalTime"></output><div id="timeBar"></div><div id="segments"></div>
     <div id="segmentTable"></div><div class="sheet" id="timelinePaper"></div>`;
   function invalidate() {
+    saveDraft(rows);
     recording = null;
     get('playTimeline').disabled = get('applyTimeline').disabled = true;
     for (const id of ['timeBar','timelinePaper','segmentTable']) get(id).replaceChildren();
@@ -6267,7 +6273,7 @@ function explainTool({ root, ecg, display }) {
       get('markText').textContent = visible.length ? '' : 'No marks in the selected layers.';
       layer.innerHTML = visible.map(({ x, y, endX, label, group, cell }, i) => {
         const bar = endX > x, color = label === 'P×' ? '#b00020' : colors[group];
-        const top = bar ? cell.top + 7 : Math.max(cell.top + 4, y - 4 - (i % 2) * 3);
+        const top = bar ? cell.top + 11 : Math.max(cell.top + 4, y - 4 - (i % 2) * 3);
         const middle = bar ? (x + endX) / 2 : x;
         return `<g data-mark="${i}" fill="${color}" style="cursor:pointer"><title>${label}</title>
           ${bar ? `<path d="M${x} ${top}v2H${endX}v-2" stroke="${color}" fill="none" stroke-width=".5"/>` :
@@ -6310,7 +6316,7 @@ function comparisonCases(original, ids, seeds, lockSeed, lockPatient) {
   return ids.map((id, i) => {
     const spec = id ? getPreset(id).spec : original.spec;
     // Preserve explicit pathology overrides (e.g. left axis in LBBB).
-    const input = lockPatient ? deepMerge(shared, spec) : spec;
+    const input = lockPatient && id ? deepMerge(shared, spec) : spec;
     return generateECG({ ...input, seed: seeds[lockSeed ? 0 : i] });
   });
 }
@@ -6382,7 +6388,7 @@ function compareTool({ root, ecg }) {
   const start = get('compareStart'), lead = get('compareLead'), overlay = get('overlay');
   lead.value = 'II';
   get('caseB').value = 'avb1';
-  let cases;
+  let cases, independentSeed = get('seedB').value;
   function paint() {
     if (!cases) return;
     const [a,b] = cases;
@@ -6438,6 +6444,8 @@ function compareTool({ root, ecg }) {
   }
   function refresh() {
     const lock = get('sameSeed').checked;
+    if (!get('seedB').disabled) independentSeed = get('seedB').value;
+    get('seedB').value = lock ? get('seedA').value : independentSeed;
     get('seedB').disabled = lock;
     const seeds = [get('seedA'),get('seedB')];
     if (!seeds.every(input => input.reportValidity())) {
@@ -7073,7 +7081,7 @@ function applyPreset(p, spec) {
 
 function setupTraining() {
   const dialog = $('#training'), root = $('#toolBody');
-  let cleanup;
+  let cleanup, timelineDraft;
   function close() {
     cleanup?.();
     cleanup = null;
@@ -7086,7 +7094,8 @@ function setupTraining() {
     $('#toolTitle').textContent = name;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
-    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data, applyScenario });
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data,
+      applyScenario, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
   }
   function applyScenario(spec) {
     close();

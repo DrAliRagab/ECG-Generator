@@ -88,6 +88,16 @@ function checkApp(presets) {
     const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
     svg.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y }));
   };
+  // Capture Blob downloads in this temporary profile without touching the user's downloads directory.
+  const saved = {};
+  const originalClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (!this.download) return originalClick.call(this);
+    const req = new XMLHttpRequest();
+    req.open('GET', this.href, false);
+    req.send();
+    saved[this.download] = req.responseText;
+  };
   tool('Measure');
   change('#zoom', 200, 'input');
   const drag = () => {
@@ -98,10 +108,30 @@ function checkApp(presets) {
   el('#march').click();
   el('#model').click();
   check(/1000 ms.*1.00 mV.*60 bpm.*Model/.test(el('#reading').textContent), 'zoomed calipers: ' + el('#reading').textContent);
+  el('#panPaper').click();
+  drag();
+  check(el('#reading').textContent.includes('1000 ms'), 'pan preserves calipers');
+  change('#interval','QT');
+  drag();
+  check(el('#reading').textContent.includes('QTc 1000 ms'), 'measured RR transferred');
+  change('#rrInput',500,'input');
+  change('#correctionMethod','Hodges');
+  check(el('#reading').textContent.includes('QTc 1105 ms'), 'manual RR correction');
+  point(el('#measureSheet svg'), 'pointerdown', 25, 20);
+  point(el('#measureSheet svg'), 'pointerup', 25, 60);
+  check(el('#reading').textContent.includes('same lead'), 'cross-row rejection');
   change('#interval', 'Arrow');
   drag();
   change('#annotations input', '<unsafe>', 'input');
   check(!el('#measureSheet unsafe') && el('#measureSheet').textContent.includes('<unsafe>'), 'safe annotations');
+  el('#saveMarks').click();
+  const annotated = new DOMParser().parseFromString(saved['annotated.svg'], 'image/svg+xml');
+  check(!annotated.querySelector('parsererror,unsafe') && annotated.documentElement.textContent.includes('<unsafe>'), 'annotated SVG download');
+  el('#annotations button').click();
+  drag();
+  check(el('#annotations input').value === '<unsafe>', 'arrow redraw retains label');
+  el('#annotations button:last-child').click();
+  check(!el('#annotations input'), 'remove arrow');
   el('#closeTool').click();
   tool('Measure');
   check(!el('#annotations input') && !el('#reading').textContent, 'clean tool state');
@@ -114,9 +144,14 @@ function checkApp(presets) {
   el('#startQuiz').click();
   check(el('#toolBody title').textContent === 'Practice ECG' && !el('#printKey') && !el('#toolBody').textContent.includes('Vent. rate'), 'blind quiz');
   const quizTrace = el('#toolBody svg').innerHTML;
+  el('#printQuestions').click();
+  const exam = saved['exam.html'];
+  check(exam.includes('Practice ECG') && !/Answer key|Vent\. rate|Sinus rhythm|<script/i.test(exam), 'printable exam is blind');
   change('#responses input', '<bad>');
   el('#submitQuiz').click();
   check(el('#printKey') && !el('#toolBody bad') && el('#toolBody h3').textContent.includes('0/1'), 'exam grading');
+  el('#printKey').click();
+  check(saved['answer-key.html'].includes('Sinus rhythm') && !saved['answer-key.html'].includes('<bad>'), 'separate key');
   el('#retryQuiz').click();
   check(el('#toolBody svg').innerHTML === quizTrace, 'retry exact case');
   el('#closeTool').click();
@@ -128,11 +163,48 @@ function checkApp(presets) {
   el('#submitQuiz').click();
   Date.now = now;
   check(el('#toolBody h3').textContent.includes('Time expired'), 'timeout');
+  el('#newQuiz').click();
+  el('#resetReview').click();
+  check(!localStorage.getItem('ecg.review.v1'), 'reset local review history');
+  change('#questionCount',1);
+  el('#startQuiz').click();
+  el('#submitQuiz').click();
+  check(el('#nextQuiz') && el('#submitQuiz').disabled, 'immediate feedback once');
+  el('#nextQuiz').click();
+  check(el('#retryQuiz') && localStorage.getItem('ecg.review.v1'), 'store due dates');
   el('#closeTool').click();
+  // Run a few monitor frames at exact clock times, including pause and teardown.
+  const raf = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+  const realAudio = window.AudioContext;
+  let tones = 0, audioClosed = false;
+  window.AudioContext = class {
+    currentTime = 0;
+    createOscillator() {
+      return { frequency: {}, connect: gain => gain, start: () => { tones++; }, stop() {} };
+    }
+    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+    resume() {}
+    close() { audioClosed = true; }
+  };
+  let clock = 0, frame;
+  performance.now = () => clock;
+  window.requestAnimationFrame = cb => { frame = cb; return 1; };
+  window.cancelAnimationFrame = () => { frame = null; };
   tool('Monitor');
+  el('#qrsSound').click();
+  for (clock = 100; clock <= 1100; clock += 100) frame();
+  check(tones === 1, 'one QRS sound in first 1.1 s');
+  clock = 5000;
+  frame();
+  check(el('#monitorRate').textContent.match(/7\d bpm/) && el('#monitorTime').textContent.includes('5.0 /'), 'live playback clock');
   el('#pauseMonitor').click();
+  clock += 1000;
+  frame();
+  check(el('#monitorTime').textContent.includes('5.0 /'), 'paused clock');
   el('#freezeMonitor').click();
   check(!el('#reviewBar').hidden && el('#monitorTime').textContent.includes('Paused'), 'freeze and review');
+  change('#reviewTime',2,'input');
+  check(el('#monitorTime').textContent.includes('2.0 /'), 'review earlier frame');
   change('#rhythmChoice','vt');
   el('#switchRhythm').click();
   check(el('#monitorName').textContent.includes('tachycardia') && el('#reviewBar').hidden, 'live change');
@@ -142,8 +214,20 @@ function checkApp(presets) {
   check(el('#monitorName').textContent.includes('AF') && !el('#monitorAlarm').textContent, 'cardioversion');
   el('#recordMonitor').click();
   check(el('#defib').disabled, 'record locks sources');
+  clock += 1000;
+  frame();
+  el('#recordMonitor').click();
+  check(saved['monitor.csv'].startsWith('elapsed_s,II,V1\n') && saved['monitor.csv'].split('\n').length === 1001, 'one second of monitor samples');
+  change('#playSpeed',2);
+  clock += 3000;
+  frame();
+  check(el('#monitorName').textContent.includes('Segment 2'), 'scripted conversion at twice normal speed');
   el('#closeTool').click();
-  check(!el('#traces') && title() === 'Normal sinus rhythm', 'monitor teardown');
+  check(!frame && audioClosed && !el('#traces') && title() === 'Normal sinus rhythm', 'monitor teardown');
+  window.AudioContext = realAudio;
+  delete performance.now;
+  window.requestAnimationFrame = raf; window.cancelAnimationFrame = cancel;
+  HTMLAnchorElement.prototype.click = originalClick;
   tool('Timeline');
   check(el('#segmentTable tbody').rows.length === 4, 'default scenario');
   change('#segments input', 0, 'input');
@@ -157,6 +241,9 @@ function checkApp(presets) {
   el('#backTimeline').click();
   el('#applyTimeline').click();
   check(JSON.parse(el('#json').value).duration === 38 && title() === 'Custom ECG', 'apply timeline');
+  tool('Timeline');
+  check(el('#totalTime').textContent.includes('38 s'), 'reopen edited draft');
+  el('#closeTool').click();
   select('wenckebach');
   tool('Show me why');
   check(el('#explainSheet').textContent.includes('P×') && el('#mechanism').textContent.includes('progressively'), 'grouped beating');
@@ -170,6 +257,10 @@ function checkApp(presets) {
   tool('Compare');
   change('#pair',0);
   check(el('#differences').textContent.includes('290') && el('#seedB').disabled,'compare first-degree block');
+  check(el('#seedA').value === el('#seedB').value, 'locked seeds displayed');
+  el('#sameSeed').click();
+  check(el('#seedA').value !== el('#seedB').value, 'independent seed restored');
+  el('#sameSeed').click();
   el('#highlight').click();
   check(el('#stripB svg g rect'), 'changed regions');
   point(el('#stripA svg'),'pointerdown',25,20);

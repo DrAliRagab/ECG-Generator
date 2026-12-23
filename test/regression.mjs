@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   createECG, renderReportHTML, generateECG, getPreset, describeTracing, buildReport, checkSpec,
-  renderSVG, renderPDF, renderPDFCollection, PRESETS,
+  renderSVG, renderPDF, renderPDFCollection, PRESETS, presetCategories, deepMerge,
 } from '../src/index.js';
 import { caseMetadata } from '../src/presets.js';
+import { teachingMarks } from '../src/training-explain.js';
+import { makeRng, hashString } from '../src/math.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 
@@ -252,7 +254,42 @@ test('a standalone HTML report retains the chosen PDF and its review sheet exact
   assert.deepEqual(Buffer.from(encoded, 'base64'), Buffer.from(pdfBytes));
 });
 
-import { teachingMarks } from '../src/training-explain.js';
+test('preset grouping, seeded sampling and deep copies keep teaching cases reproducible', () => {
+  const groups = presetCategories();
+  assert.deepEqual(Object.values(groups).flat().map(p => p.id).sort(), PRESETS.map(p => p.id).sort());
+  for (const [name, group] of Object.entries(groups)) assert.ok(group.every(p => p.category === name));
+  const a = makeRng('ECG'), b = makeRng(hashString('ECG'));
+  assert.equal(a.pick(PRESETS), b.pick(PRESETS));
+  assert.equal(a.range(0, 10), b.range(0, 10));
+  const spec = getPreset('normal').spec;
+  const copy = deepMerge(spec, undefined);
+  copy.rhythm.atrial.rate = 80;
+  assert.notEqual(copy.rhythm.atrial.rate, spec.rhythm.atrial.rate);
+  assert.equal(deepMerge(undefined,undefined), undefined);
+});
+
+test('custom scenarios scale local fusion components and validate reperfusion patterns', () => {
+  const ecg = generateECG({ ...getPreset('fusion-beats').spec, seed: 7, heart: { conditions: { brugada: 1 } } });
+  const beat = ecg.beats.find(b => b.kind === 'fusion' && b.t >= 0);
+  const local = beat.components.find(c => c.tag === 'brugada');
+  assert.equal(local.leads.V1, 0.38 * (1 - beat.fusion));
+  assert.equal(local.leads.V2, 0.48 * (1 - beat.fusion));
+  const infarct = (stage, pattern) => ({ heart: { infarcts: [{ territory: 'inferior', stage, pattern }] } });
+  assert.throws(() => checkSpec(infarct('acute','biphasic')), /only to stage/);
+  assert.throws(() => checkSpec(infarct('reperfused','invalid')), /biphasic/);
+  assert.equal(checkSpec(infarct('reperfused','BIPHASIC')).heart.infarcts[0].pattern, 'biphasic');
+  const a = generateECG({ seed: 7, heart: { st: { vector: [0,0,0] } } });
+  const b = generateECG({ seed: 7, heart: { st: { vector: true } } });
+  assert.deepEqual(a.leads, b.leads);
+});
+
+test('long unbroken teaching text wraps without losing characters in the PDF', () => {
+  const word = 'W'.repeat(90) + 'End';
+  const pdf = asPdf(renderPDF(generateECG({ seed: 7 }), { description: 'Read ' + word }));
+  const pieces = [...pdf.matchAll(/\((W{2,}(?:End)?)\) Tj/g)].map(m => m[1]);
+  assert.ok(pieces.length > 1);
+  assert.equal(pieces.join(''),word);
+});
 
 test('all presets: render every layout, both reports and replay JSON without losing measurements', () => {
   const nulls = { qrs: 0, qt: 0, qtc: 0 };

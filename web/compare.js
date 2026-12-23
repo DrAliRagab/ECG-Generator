@@ -23,7 +23,7 @@ export function compareTool({ root, ecg }) {
   const start = get('compareStart'), lead = get('compareLead'), overlay = get('overlay');
   lead.value = 'II';
   get('caseB').value = 'avb1';
-  let cases;
+  let cases, independentSeed = get('seedB').value;
   function paint() {
     if (!cases) return;
     const [a,b] = cases;
@@ -79,6 +79,8 @@ export function compareTool({ root, ecg }) {
   }
   function refresh() {
     const lock = get('sameSeed').checked;
+    if (!get('seedB').disabled) independentSeed = get('seedB').value;
+    get('seedB').value = lock ? get('seedA').value : independentSeed;
     get('seedB').disabled = lock;
     const seeds = [get('seedA'),get('seedB')];
     if (!seeds.every(input => input.reportValidity())) {

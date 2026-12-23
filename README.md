@@ -30,6 +30,19 @@
 
 Open the **[live demo](https://draliragab.github.io/ECG-Generator/)**, or download [`dist/ecg-generator.html`](dist/ecg-generator.html) and open it locally. It is one self-contained file that works offline.
 
+#### Teaching tools
+
+Choose a preset, then use the buttons above the paper. For a first exercise, select **Wenckebach**, open **Measure** and measure consecutive PR intervals. Open **Show me why** to check the sequence against the simulated events.
+
+| Tool | What to try |
+|---|---|
+| **Measure** | Drag or tap twice in one lead. March RR intervals across the strip, measure voltage, or measure RR then QT for four QTc formulas. Add labelled arrows and save an annotated SVG before closing. |
+| **Quiz** | Choose a topic, difficulty, answer format and time limit. Save printable questions and, after marking, the separate answer key. Retry missed cases or return for scheduled reviews. |
+| **Monitor** | Select leads, sweep and playback speeds. Pause playback or freeze the display to review earlier beats. Enable QRS sounds, change rhythm or record the selected leads as CSV. |
+| **Timeline** | Load a teaching scenario, edit or reorder segments and generate a preview. Play it in Monitor or choose **Load into generator** to replace the current recording and enable the usual exports. |
+| **Show me why** | Toggle event layers, select a marker or step through a lead. The model supplies activation times. Peak locations and ST displacement are estimates from the chosen lead. |
+| **Compare** | Pick a teaching pair or two individual cases. Drag on either strip for linked calipers. Overlay the signals or highlight samples that differ by at least 0.10 mV. |
+
 ### As a library
 
 ```sh

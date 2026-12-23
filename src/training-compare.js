@@ -16,7 +16,7 @@ export function comparisonCases(original, ids, seeds, lockSeed, lockPatient) {
   return ids.map((id, i) => {
     const spec = id ? getPreset(id).spec : original.spec;
     // Preserve explicit pathology overrides (e.g. left axis in LBBB).
-    const input = lockPatient ? deepMerge(shared, spec) : spec;
+    const input = lockPatient && id ? deepMerge(shared, spec) : spec;
     return generateECG({ ...input, seed: seeds[lockSeed ? 0 : i] });
   });
 }

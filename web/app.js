@@ -607,7 +607,7 @@ function applyPreset(p, spec) {
 
 function setupTraining() {
   const dialog = $('#training'), root = $('#toolBody');
-  let cleanup;
+  let cleanup, timelineDraft;
   function close() {
     cleanup?.();
     cleanup = null;
@@ -620,7 +620,8 @@ function setupTraining() {
     $('#toolTitle').textContent = name;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
-    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data, applyScenario });
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data,
+      applyScenario, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
   }
   function applyScenario(spec) {
     close();

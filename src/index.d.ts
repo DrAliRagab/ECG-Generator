@@ -52,6 +52,11 @@ export interface SourceLink { title: string; url: string; license?: string }
 export interface Notes { summary?: string; source?: SourceLink; features?: string[] }
 
 export interface RenderOptions {
+  /** Called for each trace cell. Times are in seconds and SVG coordinates in mm. */
+  onCell?: (cell: {
+    lead: string; t0: number; t1: number; speed: number; gain: number;
+    x: number; right: number; top: number; bottom: number; base: number;
+  }) => void;
   layout?: Layout;
   rhythmLeads?: LeadName[];
   stripLeads?: LeadName[];

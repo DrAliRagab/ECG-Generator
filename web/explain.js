@@ -43,7 +43,7 @@ export function explainTool({ root, ecg, display }) {
       get('markText').textContent = visible.length ? '' : 'No marks in the selected layers.';
       layer.innerHTML = visible.map(({ x, y, endX, label, group, cell }, i) => {
         const bar = endX > x, color = label === 'P×' ? '#b00020' : colors[group];
-        const top = bar ? cell.top + 7 : Math.max(cell.top + 4, y - 4 - (i % 2) * 3);
+        const top = bar ? cell.top + 11 : Math.max(cell.top + 4, y - 4 - (i % 2) * 3);
         const middle = bar ? (x + endX) / 2 : x;
         return `<g data-mark="${i}" fill="${color}" style="cursor:pointer"><title>${label}</title>
           ${bar ? `<path d="M${x} ${top}v2H${endX}v-2" stroke="${color}" fill="none" stroke-width=".5"/>` :
