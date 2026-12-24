@@ -1,6 +1,6 @@
 # ECG Generator documentation
 
-[Project home](../README.md) · [Open the live demo](https://draliragab.github.io/ECG-Generator/) · [Offline app](../dist/ecg-generator.html)
+[Project home](../README.md) · [Open the live demo](https://draliragab.github.io/ECG-Generator/) · [Offline app](../dist/ecg-generator.html) · [2.0.0 release notes and migration](releases/v2.0.0.md)
 
 ECG Generator lets you set up a rhythm, see how it appears in twelve leads and inspect the events that produced each beat. You can use the same case in a classroom, on a printed sheet or in a script.
 
