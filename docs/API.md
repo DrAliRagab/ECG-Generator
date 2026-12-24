@@ -1,5 +1,7 @@
 # Developer API
 
+[Documentation](README.md) · [Preset catalogue](PRESETS.md) · [Command line](EXPORTS.md#command-line) · [How the project works](DEVELOPMENT.md)
+
 ECG Generator is an ES module with no dependencies. It runs in Node ≥ 18 and in modern browsers.
 
 ```sh
@@ -12,7 +14,7 @@ import { createECG } from 'ecg-generator';
 const { svg, ecg } = createECG({ preset: 'stemi-inferior', seed: 42 });
 ```
 
-TypeScript declarations ship with the package (`src/index.d.ts`).
+The examples use the package name. From a checkout you can also import from `./src/index.js` in a script at the repository root. TypeScript declarations ship with the package ([src/index.d.ts](../src/index.d.ts)). For a runnable example that inspects individual beats, see [Inspect one recording](DEVELOPMENT.md#inspect-one-recording).
 
 - [Functions](#functions)
 - [The ECG object](#the-ecg-object)
@@ -39,6 +41,7 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 | `buildReport(ecg, ctx)` | `{ sections, … }` | The report content as data, to render your own way |
 | `describeTracing(ecg)` | `array` | Plain-language list of what the tracing contains, from the model's own events |
 | `checkSpec(spec)` | normalised spec | Validates a spec; throws with the valid choices for any unknown name or value |
+| `deepMerge(base, overrides)` | merged object | Merge nested settings. An array in the overrides replaces the corresponding list in full. |
 | `PRESETS`, `getPreset(id)`, `presetCategories()` | | The 169 named starting points |
 | `DEFAULT_HEART`, `DEFAULT_RHYTHM`, `TERRITORIES`, `FOCI`, `LEADS` | | Defaults and enumerations |
 
@@ -98,11 +101,13 @@ Model landmarks identify P onset and end, QRS onset, J, T centre and end, U and 
 
 Lead observations report `beatIndex`, `seg`, `lead`, `sample`, sample time `t`, voltage `mv` and change from baseline `delta` in mV. The model defines the QRS window. The largest positive deflection and negative deflections before and after it must exceed 0.04 mV relative to the sample 20 ms before QRS (or sample zero). A negative complex without an R is labelled QS. ST60 samples J + 60 ms when the baseline and sample fit. Noise, filters and overlapping waves can change the observations. These are teaching aids for synthetic recordings.
 
-The measurements describe what is drawn. QTc uses the spec's own formula and the R-R before the measured beat. `pr` is `null` when P waves do not drive the ventricles (complete block, VT, absent P waves). `atrialRate` is `null` when there is no organised atrial activity. Ventricular fibrillation reports `ventricularRate: null` (asystole reports 0).
+The measurements summarise model events and wave components. QTc uses the reference beat's correction formula and the cycle length its QT has adapted to. This can differ from the preceding RR. `pr` is `null` when P waves do not drive the ventricles (complete block, VT, absent P waves). `atrialRate` is `null` when there is no organised atrial activity. Ventricular fibrillation reports `ventricularRate: null` (asystole reports 0).
 
 `qrs`, `qt` and `qtc` can also be `null` when unmeasurable. `qtcFormula` identifies the correction used for the reference beat, including when segments use different formulas.
 
 ## The spec
+
+This is a field reference. The comments, alternatives (`|`) and ranges below are shorthand. For JSON you can paste directly into the editor, start with [this two-segment example](EDITOR.md#edit-the-json). Time is in seconds for recording and segment durations, milliseconds for PR, QRS and QT. The API accepts recording durations of 0.5–600 seconds and integer sample rates of 100–4000 Hz.
 
 ```jsonc
 {
@@ -183,7 +188,7 @@ The following checks cover the underlying generator (`npm test` includes a param
 - **Combined pathology keeps its parts.** A left-ventricular infarct removes the forces of its own territory only; the late right-ventricular force of RBBB (the R' in V1) and of RVH remain. Dextrocardia reverses the limb leads and also loses voltage across the left chest leads.
 - **Limb identities** hold for the physiological projections. Added common-mode interference, offsets and clipping can break them.
 
-The model is a single moving dipole with lead-local corrections. It reproduces the diagnostic pattern of each condition; it is not a simulation of an individual patient, and the tracings are for teaching and illustration only.
+The model uses a single moving dipole with lead-local corrections. Each preset aims to illustrate selected features of a condition. Tracings are synthetic and for teaching and illustration only. See [how the generator works](DEVELOPMENT.md#from-a-preset-to-a-tracing) and [how individual examples are reviewed](../reviews/README.md).
 
 ## Render options
 
@@ -203,7 +208,7 @@ The model is a single moving dipole with lead-local corrections. It reproduces t
 | `notes` | `{ summary, source, features }` or `false` | the preset's summary and link |
 | `lineWidth`, `rowHeight` | trace width, row height in mm | |
 
-SVG coordinates are millimetres, so printing at 100 % gives a true 25 mm/s, 10 mm/mV tracing.
+SVG coordinates are millimetres. At 100% print scale the drawing uses the requested speed and gain (defaults: 25 mm/s and 10 mm/mV). [Check the printed grid](EXPORTS.md#print-at-true-scale) before measuring.
 
 Unknown layouts, named themes and paper styles throw. Use finite, positive dimensions and speeds up to 1000, with at least 0.1 s per strip row. A strip needs at least one lead. Set `rhythmLeads: []` to omit the optional rhythm rows in a 12-lead layout.
 
@@ -226,7 +231,7 @@ import { createECG, renderPDF, renderPDFCollection, PRESETS } from 'ecg-generato
 const { ecg, spec, preset } = createECG({ preset: 'wellens-a', seed: 3 });
 fs.writeFileSync('wellens.pdf', renderPDF(ecg, {
   title: preset.name, category: preset.category, notes: { summary: preset.summary, source: preset.source },
-  presetId: preset.id, spec, reviewSheet: true,
+  presetId: preset.id, presetVersion: preset.version, spec, reviewSheet: true,
 }));
 
 // A whole teaching set in one file, one bookmark per ECG
@@ -266,7 +271,7 @@ npx ecg-generator --preset wpw --out wpw.pdf          # .pdf or .html picks the 
 npx ecg-generator --all --outdir gallery              # every preset + an index.html
 ```
 
-Run `npx ecg-generator --help` for every flag (`--speed`, `--gain`, `--theme`, `--style`, `--seed`, `--noise`, `--title`, `--no-notes`, …).
+See [command-line options and examples](EXPORTS.md#command-line) or run `npx ecg-generator --help`.
 
 From a clone, `node scripts/export-all-pdf.mjs library.pdf [--review] [--seed 7]` writes all presets into one PDF, optionally with review sheets.
 

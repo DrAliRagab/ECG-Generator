@@ -1,6 +1,10 @@
 # Physiology and recording controls
 
+[Documentation](README.md) · [Teaching tools](TEACHING.md#physiology) · [Spec reference](API.md#the-spec)
+
 These are illustrative models for synthetic ECG teaching. They have not been clinically validated. All controls are optional. The standalone app and Node API both use the JSON entered in the advanced editor.
+
+For a first experiment, choose a normal tracing and keep seed 7. Change one setting, preview the result and check the same lead at the same time. Use **Tools → Physiology** for [age and orientation](#age-and-orientation) or [beat dynamics](#beat-dynamics). Use **Tools → Artefacts** for [electrodes and movement](#electrodes-and-movement) or [calibration and filters](#calibration-and-filter-distortion).
 
 ## Vectorcardiography
 

@@ -6,7 +6,7 @@
 ![Node ≥ 18](https://img.shields.io/badge/node-%E2%89%A518-brightgreen.svg)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
-**[Live demo](https://draliragab.github.io/ECG-Generator/)** · [Developer API](docs/API.md) · [Clinical examples](docs/CLINICAL-EXAMPLES.md)
+**[Live demo](https://draliragab.github.io/ECG-Generator/)** · **[Documentation](docs/README.md)** · [Preset catalogue](docs/PRESETS.md) · [Developer API](docs/API.md) · [Clinical examples](docs/CLINICAL-EXAMPLES.md)
 
 ![Normal 12-lead ECG](examples/normal-12lead.svg)
 
