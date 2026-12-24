@@ -3,7 +3,8 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -208,6 +209,8 @@ for (const offline of [true,false]) {
       proc.kill();
       await exited;
     }
-    rmSync(tmp,{recursive:true,force:true,maxRetries:8});
+    // Chrome helpers can still write profile files after the main process exits.
+    // Async removal rescans the directory on ENOTEMPTY instead of retrying rmdir alone.
+    await rm(tmp,{recursive:true,force:true,maxRetries:8});
   }
 }
