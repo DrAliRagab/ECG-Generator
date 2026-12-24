@@ -1,14 +1,15 @@
 // Stand-alone HTML report page: the ECG plus everything in report.js. The web app opens it in a new tab
 // ("Open in new tab"); the CLI writes it with --html. It has no outside dependencies, works offline,
-// and prints cleanly (ECG on a landscape page at true scale, report on portrait pages).
+// and prints the ECG on a landscape page and report on portrait pages.
 
-import { renderSVG } from './render-svg.js';
+import { renderSVG } from '../render/svg.js';
 import { buildReport, reportHeadline } from './report.js';
 
 const rhEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const RH_FLAG_BAD = /high|low|prolong|borderline|short|deviation|extreme|wide|no p/i;
 
-function rhBlock(b) {
+// Internal report fragment renderer. Unknown block types must never emit raw content.
+export function rhBlock(b) {
   if (b.kind === 'text') return b.bold ? `<h3>${rhEsc(b.text)}</h3>` : `<p>${rhEsc(b.text)}</p>`;
   if (b.kind === 'link') {
     return `<p class="ln"><a href="${rhEsc(b.url)}" target="_blank" rel="noopener">${rhEsc(b.label)}</a><br><span class="url">${rhEsc(b.url)}</span>${b.note ? ` · <span class="url">${rhEsc(b.note)}</span>` : ''}</p>`;
@@ -41,7 +42,7 @@ export function renderReportHTML(ecg, opts = {}) {
   const title = opts.title || 'Synthetic ECG';
   const report = buildReport(ecg, {
     title, category: opts.category, description: opts.description, notes: opts.notes, presetId: opts.presetId,
-    display: opts, spec: opts.spec || ecg.spec, generatedAt,
+    display: opts, spec: opts.spec || ecg.spec, generatedAt, presetVersion:opts.presetVersion,
   });
   // On the page the ECG has no header of its own: the title and measurements are right above it.
   // The downloaded SVG is the complete one, so it still names the diagnosis when saved on its own.
@@ -164,7 +165,7 @@ export function renderReportHTML(ecg, opts = {}) {
     <div class="ecg" id="rhEcg">${svg}</div>
     <template id="rhSvgFull">${svgFull}</template>
     ${opts.pdfBytes ? `<template id="rhPdfData">${rhBase64(opts.pdfBytes)}</template>` : ''}
-    <div class="ecgnote noprint"><label><input type="checkbox" id="rhActual"> Actual size (mm)</label><span>Printing puts the ECG on a landscape page at true scale; choose "Actual size" / 100 % in the print dialog.</span></div>
+    <div class="ecgnote noprint"><label><input type="checkbox" id="rhActual"> Actual size (mm)</label><span>Browser printing can shrink the ECG. For measurements, export a true-scale PDF and print at 100%.</span></div>
   </div>
   <div class="layout">
     <nav class="toc"><b>Contents</b>${toc}</nav>

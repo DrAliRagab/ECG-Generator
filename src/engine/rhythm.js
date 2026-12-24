@@ -60,6 +60,7 @@ export const DEFAULT_RHYTHM = {
     rate: 60,
     avDelay: 170,
     captureFailure: 0,
+    ensureCaptureFailure: false,
     senseFailure: 0,
     spikeAmplitude: 1.2,
     bipolar: false,
@@ -89,8 +90,12 @@ export function resolveRhythm(r) {
  * spec: { duration, rhythm, heart, segments: [{ duration, rhythm, heart }] }
  * returns { atrial, ventricular, spikes, segments, tStart, tEnd }
  */
-export function simulate(spec, rng) {
+export function simulate(spec, rng, requireMultiple = new Set()) {
   const duration = spec.duration ?? 10;
+  const dynamics = spec.physiology || {};
+  const adaptation = dynamics.qtAdaptation ?? 0.15;
+  const pacedFocus = dynamics.pacingSite ?? 'RV-apex';
+  let accessoryCount = 0;
   const warm = 3.0;
   const tStart = -warm, tEnd = duration + 1.0;
 
@@ -146,10 +151,12 @@ export function simulate(spec, rng) {
     aPaceNext: null,
     vPaceNext: null,
     dddVdue: null,
+    lastDDDSpike: -Infinity,
     alt: 0,
     segIndex: -1,
     vaRetro: null,
     shown: new Set(),  // random ectopy / pause rules that have already produced a visible event
+    fociSeen: new Map(), // distinct PVC origins successfully activated in this segment
   };
 
   // Random phenomena (PVCs, PACs, sinus pauses) are drawn per beat, so a short strip can by chance
@@ -174,6 +181,13 @@ export function simulate(spec, rng) {
     return clamp(rr, 0.22, 4);
   };
 
+  function captures(pm,t,seg) {
+    const missed = rng() < pm.captureFailure ||
+      (pm.ensureCaptureFailure && pm.captureFailure>0 && mustShow(pm,t,seg));
+    if (missed && t>=0 && t<duration) st.shown.add(pm);
+    return !missed;
+  }
+
   // ------------------------------------------------------------------ atrial depolarisation
   function atrialDepol(t, kind, extra = {}) {
     if (t < st.atrialRefUntil && kind !== 'flutter' && kind !== 'fib') return null;
@@ -183,7 +197,13 @@ export function simulate(spec, rng) {
     st.atrialRefUntil = t + 0.2;
     st.lastA = t;
     atrial.push(ev);
-    if (r.pacing.mode === 'DDD' && kind !== 'retrograde') st.dddVdue = t + r.pacing.avDelay / 1000;
+    if (r.pacing.mode === 'DDD' && kind !== 'retrograde') {
+      const due = t + r.pacing.avDelay / 1000;
+      // Illustrative upper-rate behaviour: drop a tracking request that
+      // would pace the ventricles sooner than the programmed interval.
+      const last = Math.max(st.lastDDDSpike,st.lastVsensed);
+      if (!dynamics.trackingLimit || due - last >= 60 / dynamics.trackingLimit) st.dddVdue = due;
+    }
     // Any non-sinus atrial depolarisation that reaches the SA node resets it
     if (kind === 'paced' || kind === 'retrograde' || kind === 'pac') st.sinusNext = t + sinusRR(t, r);
     if (kind !== 'retrograde') avArrive(t, ev, seg);
@@ -207,7 +227,9 @@ export function simulate(spec, rng) {
     if (t < st.avRefUntil && (!patterned || aEv.kind === 'pac')) return;
 
     let pr = av.pr;
-    if (seg.heart.conduction.wpw) pr = Math.min(pr, 110);
+    const intermittent = dynamics.preExciteEvery && seg.heart.conduction.wpw && !isFib && !isFlutter;
+    const active = !intermittent || accessoryCount++ % dynamics.preExciteEvery === 0;
+    if (seg.heart.conduction.wpw && active) pr = Math.min(pr, 110);
     if (aEv.prOffset) pr += aEv.prOffset;
 
     switch (av.block) {
@@ -272,7 +294,7 @@ export function simulate(spec, rng) {
     const rrPrev = t + pr / 1000 - st.lastV;
     // Pre-excited AF: short cycles are carried by the pathway alone (widest QRS); after a longer cycle the
     // AV node also takes part (fusion, narrower QRS), and now and then a beat is AV-nodal only (narrow).
-    let preexcitation;
+    let preexcitation = intermittent ? (active ? 0.5 : 0) : undefined;
     if (viaAP) {
       const ms = rrPrev * 1000;
       preexcitation = ms < 300 ? 0.85 + 0.15 * rng() : clamp(1.25 - ms / 800 + 0.25 * rng.normal(), 0.2, 1);
@@ -305,6 +327,7 @@ export function simulate(spec, rng) {
     const r = seg.rhythm;
     const rr = t - st.lastV;
     const ev = { t, kind, seg: seg.index, rr: clamp(rr, 0.2, 3), ...extra };
+    if (kind === 'fusion' && dynamics.fusionShare != null) ev.fusion = dynamics.fusionShare;
     if (seg.heart.conditions.alternans && (kind === 'conducted' || kind === 'aberrant')) {
       ev.alternans = (st.alt++ % 2) === 1;
     }
@@ -317,11 +340,11 @@ export function simulate(spec, rng) {
     // A run of ectopic beats adapts on its own track.
     const ect = extra.ectopic === true;
     if (ect) {
-      st.qtEct = 0.85 * (st.prevEct ? st.qtEct : st.qtRR) + 0.15 * ev.rr;
-      ev.rrQT = 0.85 * st.qtEct + 0.15 * ev.rr;
+      st.qtEct = (1-adaptation) * (st.prevEct ? st.qtEct : st.qtRR) + adaptation * ev.rr;
+      ev.rrQT = (1-adaptation) * st.qtEct + adaptation * ev.rr;
     } else {
-      if (!st.prevEct) st.qtRR = 0.85 * st.qtRR + 0.15 * ev.rr;
-      ev.rrQT = st.prevEct ? st.qtRR : 0.85 * st.qtRR + 0.15 * ev.rr;
+      if (!st.prevEct) st.qtRR = (1-adaptation) * st.qtRR + adaptation * ev.rr;
+      ev.rrQT = st.prevEct ? st.qtRR : (1-adaptation) * st.qtRR + adaptation * ev.rr;
     }
     st.prevEct = ect;
     ventricular.push(ev);
@@ -338,8 +361,9 @@ export function simulate(spec, rng) {
     st.lastQT = qt;
     st.lastRR = ev.rr;
     st.lastV = t;
-    if (!extra.unsensed) st.lastVsensed = t;
-    st.dddVdue = null;
+    if (kind !== 'paced' && ['VVI','DDD'].includes(r.pacing.mode) && r.pacing.senseFailure &&
+        rng() < r.pacing.senseFailure) ev.unsensed = true;
+    if (!ev.unsensed) { st.lastVsensed = t; st.dddVdue = null; }
 
     const ventricularOrigin = kind === 'ventricular' || kind === 'paced' || kind === 'escape-ventricular';
     if (ventricularOrigin || kind === 'junctional') {
@@ -402,23 +426,28 @@ export function simulate(spec, rng) {
       // tracing (or leave no room for the next normal beat) is not started
       if ((rule.pattern === 'run' || rule.pattern === 'nsvt') && t + coupling <= duration &&
         t + coupling + (rule.runLength ?? 5) * 60 / (rule.runRate ?? 160) + 1.6 * basicCycle(seg) > duration) continue;
-      if (t + coupling >= 0 && t + coupling <= duration) st.shown.add(rule);
+      // A junctional beat can itself schedule the next ectopic impulse during
+      // ventDepol. Mark its scheduled event before that callback as usual.
+      if (rule.type === 'PJC' && t + coupling >= 0 && t + coupling <= duration) st.shown.add(rule);
       const n = rule.pattern === 'couplet' ? 2 : rule.pattern === 'run' || rule.pattern === 'nsvt' ? (rule.runLength ?? 5) : 1;
       const runRR = 60 / (rule.runRate ?? 160);
       const foci = Array.isArray(rule.focus) ? rule.focus : [rule.focus || 'RVOT'];
+      const planned = new Set(st.fociSeen.get(rule));
       for (let i = 0; i < n; i++) {
         // multifocal: every listed focus is shown once before any repeats, so a short tracing really
         // contains each of the morphologies it is described as having
         let focus = foci[0];
         if (rule.multifocal || foci.length > 1) {
-          const seen = (st.fociSeen ||= new Map());
-          if (!seen.has(rule)) seen.set(rule, new Set());
           const pick = foci[Math.floor(rng() * foci.length)];
-          const unseen = foci.filter((f) => !seen.get(rule).has(f));
+          const unseen = foci.filter((f) => !planned.has(f));
           focus = unseen.length ? unseen[0] : pick;
-          if (t + coupling + i * runRR >= 0) seen.get(rule).add(focus);
+          if (t + coupling + i * runRR >= 0) planned.add(focus);
         }
         pendingV.push({
+          rule, segment: seg.index,
+          // Interpolation and an early impulse on the T wave are only
+          // recognisable if the preceding complex is also on the paper.
+          contextStart: rule.interpolated || coupling<st.lastQT ? t : t + coupling,
           t: t + coupling + i * runRR,
           kind: rule.type === 'PJC' ? 'junctional' : 'ventricular',
           focus,
@@ -458,6 +487,8 @@ export function simulate(spec, rng) {
       // entering a new segment: (re)initialise mechanism timers
       const firstSeg = st.segIndex === undefined || st.segIndex === null || st.segIndex < 0;
       st.segIndex = seg.index;
+      st.shown.clear();
+      st.fociSeen.clear();
       st.flutterNext = a.mechanism === 'flutter' ? t : null;
       st.fibNext = a.mechanism === 'fibrillation' ? t : null;
       const ov = r.ventricular.mechanism;
@@ -529,7 +560,7 @@ export function simulate(spec, rng) {
         const due = pm.mode === 'AOO' ? st.aPaceNext : Math.max(sensedA + interval, st.aPaceNext);
         if (t >= due) {
           spikes.push({ t, chamber: 'A', seg: seg.index });
-          if (rng() >= pm.captureFailure) {
+          if (captures(pm,t,seg)) {
             const ok = atrialDepol(t + 0.002, 'paced');
             if (!ok) st.lastA = t;
           } else st.lastA = t;
@@ -542,7 +573,7 @@ export function simulate(spec, rng) {
         const due = pm.mode === 'VOO' ? st.vPaceNext : Math.max(sensed + interval, st.vPaceNext);
         if (t >= due) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
-          if (rng() >= pm.captureFailure) ventDepol(t + 0.002, 'paced', { focus: 'RV-apex' });
+          if (captures(pm,t,seg)) ventDepol(t + 0.002, 'paced', { focus: pacedFocus });
           st.vPaceNext = t + interval;
           if (pm.mode === 'VVI') st.lastVsensed = t;
         }
@@ -552,12 +583,14 @@ export function simulate(spec, rng) {
         const conductedSoon = pendingV.some((p) => p.kind === 'conducted' && p.t <= t + 0.001);
         if (!conductedSoon) {
           spikes.push({ t, chamber: 'V', seg: seg.index });
-          if (rng() >= pm.captureFailure) ventDepol(t + 0.002, 'paced', { focus: 'RV-apex' });
-          // discard the slower intrinsic conduction for this cycle
-          for (let i = pendingV.length - 1; i >= 0; i--) {
-            if (pendingV[i].kind !== 'conducted') continue;
-            if (pendingV[i].atrialRef) pendingV[i].atrialRef.conducted = false;
-            pendingV.splice(i, 1);
+          st.lastDDDSpike = t;
+          // Failed capture leaves the slower intrinsic impulse intact.
+          if (captures(pm,t,seg) && ventDepol(t + 0.002, 'paced', { focus: pacedFocus })) {
+            for (let i = pendingV.length - 1; i >= 0; i--) {
+              if (pendingV[i].kind !== 'conducted') continue;
+              if (pendingV[i].atrialRef) pendingV[i].atrialRef.conducted = false;
+              pendingV.splice(i, 1);
+            }
           }
         }
         st.dddVdue = null;
@@ -637,6 +670,18 @@ export function simulate(spec, rng) {
         if (kind === 'ventricular') extra.ectopic = true;
         if (p.kind === 'junctional') extra.ectopic = true; // premature junctional complex
         const done = ventDepol(t, kind, extra);
+        // A scheduled impulse may be blocked, outside the recording or in another
+        // segment. Only visible activations count towards the teaching target.
+        if (done && p.rule && p.segment === seg.index && t >= 0 && t < duration) {
+          done.ectopyIndex = r.ectopy.indexOf(p.rule);
+          const seen = st.fociSeen.get(p.rule) || new Set();
+          seen.add(p.focus);
+          st.fociSeen.set(p.rule, seen);
+          const multi = requireMultiple.has(seg.index) && p.rule.type === 'PVC' &&
+            Array.isArray(p.rule.focus) && new Set(p.rule.focus).size > 1;
+          // The tail of a warm-up run or couplet cannot demonstrate the series.
+          if (p.contextStart>=0 && (!multi || seen.size >= 2)) st.shown.add(p.rule);
+        }
         // an impulse that reaches refractory ventricles did not conduct: keep it out of the PR statistics
         if (!done && p.atrialRef) p.atrialRef.conducted = false;
       }

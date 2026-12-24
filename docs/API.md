@@ -1,5 +1,7 @@
 # Developer API
 
+[Documentation](README.md) · [Preset catalogue](PRESETS.md) · [Command line](EXPORTS.md#command-line) · [How the project works](DEVELOPMENT.md)
+
 ECG Generator is an ES module with no dependencies. It runs in Node ≥ 18 and in modern browsers.
 
 ```sh
@@ -12,12 +14,12 @@ import { createECG } from 'ecg-generator';
 const { svg, ecg } = createECG({ preset: 'stemi-inferior', seed: 42 });
 ```
 
-TypeScript declarations ship with the package (`src/index.d.ts`).
+The examples use the package name. From a checkout you can also import from `./src/index.js` in a script at the repository root. TypeScript declarations ship with the package ([src/index.d.ts](../src/index.d.ts)). For a runnable example that inspects individual beats, see [Inspect one recording](DEVELOPMENT.md#inspect-one-recording).
 
 - [Functions](#functions)
 - [The ECG object](#the-ecg-object)
 - [The spec](#the-spec)
-- [What the engine guarantees for any spec](#what-the-engine-guarantees-for-any-spec)
+- [Model behaviour and validation](#model-behaviour-and-validation)
 - [Render options](#render-options)
 - [PDF and HTML reports](#pdf-and-html-reports)
 - [Presets](#presets)
@@ -29,14 +31,17 @@ TypeScript declarations ship with the package (`src/index.d.ts`).
 | Function | Returns | Purpose |
 |---|---|---|
 | `createECG(options)` | `{ svg, ecg, spec, preset }` | One call: start from a preset, merge a spec over it, generate and render |
-| `generateECG(spec)` | `ECG` | Run the model: signals, events and measurements |
+| `generateECG(spec, options?)` | `ECG` | Run the model: signals, events and measurements. `{ includeVector: true }` also retains `vector.xyz` and `vector.projection`. |
+| `leadLandmarks(ecg, lead)` | `LeadLandmark[]` | Observe Q, QS, R, S and ST60 in a recorded lead, including inverted leads such as `-aVR`. |
+| `resolveDisplay(options?, presetDisplay?)` | resolved render options | Apply explicit settings over preset defaults, validate values and fill missing paper settings. |
 | `renderSVG(ecg, opts)` | `string` | Draw an ECG on paper as SVG (millimetre units) |
-| `renderPDF(ecg, opts)` | `Uint8Array` | One A4 landscape page: the ECG plus measurements and summary; `reviewSheet: true` adds a fillable clinical review sheet |
+| `renderPDF(ecg, opts)` | `Uint8Array` | A4 landscape report; `trueScale: true` prints the ECG on separate sheets and `reviewSheet: true` adds a fillable clinical review sheet |
 | `renderPDFCollection(items, meta)` | `Uint8Array` | Many ECGs in one PDF with bookmarks |
 | `renderReportHTML(ecg, opts)` | `string` | A standalone HTML report page |
 | `buildReport(ecg, ctx)` | `{ sections, … }` | The report content as data, to render your own way |
 | `describeTracing(ecg)` | `array` | Plain-language list of what the tracing contains, from the model's own events |
 | `checkSpec(spec)` | normalised spec | Validates a spec; throws with the valid choices for any unknown name or value |
+| `deepMerge(base, overrides)` | merged object | Merge nested settings. An array in the overrides replaces the corresponding list in full. |
 | `PRESETS`, `getPreset(id)`, `presetCategories()` | | The 169 named starting points |
 | `DEFAULT_HEART`, `DEFAULT_RHYTHM`, `TERRITORIES`, `FOCI`, `LEADS` | | Defaults and enumerations |
 
@@ -59,7 +64,7 @@ const strip = createECG({
 });
 ```
 
-Options: `preset`, `spec` (merged over the preset's spec), `seed`, `duration`, `notes` (`false` to omit the summary block) and any [render option](#render-options). The same seed always gives the same tracing.
+Options: `preset`, `spec` (merged over the preset's spec), `seed`, `duration`, `notes` (`false` to omit the summary block) and any [render option](#render-options). The same seed and spec reproduce a tracing with the same generator version. Changing a preset's spec beyond the seed gives it a **Custom ECG** title and removes the original teaching notes. Explicit `title` and `notes` still take precedence. The returned `preset` identifies the starting point.
 
 ### generateECG and renderSVG
 
@@ -80,10 +85,29 @@ const svg = renderSVG(ecg, { layout: 'strip', stripLeads: ['II'], rowDuration: 1
 | `measurements` | `ventricularRate`, `atrialRate`, `pr`, `qrs`, `qt`, `qtc` (ms), `pAxis`, `qrsAxis`, `tAxis` (degrees), `beatCounts` |
 | `sim` | Every atrial and ventricular event, pacing spikes and segments: use it to build answer keys |
 | `beats` | The beats as drawn |
+| `landmarks` | Model timing points in chronological order, limited to the recorded interval |
 
-The measurements describe what is drawn. QTc uses the spec's own formula and the R-R before the measured beat. `pr` is `null` when P waves do not drive the ventricles (complete block, VT, absent P waves). `atrialRate` is `null` when there is no organised atrial activity. Ventricular fibrillation reports `ventricularRate: null` (asystole reports 0).
+### Waveform landmarks
+
+```js
+import { createECG, leadLandmarks } from 'ecg-generator';
+
+const { ecg } = createECG({ preset: 'normal', presetVersion: 1, seed: 7 });
+const starts = ecg.landmarks.filter(p => p.kind === 'QRS-onset');
+const peaks = leadLandmarks(ecg, 'II').filter(p => p.kind === 'R');
+```
+
+Model landmarks identify P onset and end, QRS onset, J, T centre and end, U and delta centres, and atrial or ventricular pacing spikes. `t` is the model time in seconds; `sample` is the nearest available zero-based sample. `seg` identifies the originating segment. `source` and `eventIndex` point into `ecg.beats`, `ecg.sim.atrial` or `ecg.sim.spikes`. A partial beat at the edge can have only one visible boundary. A component centre can fall under another wave. A pacing spike can occur without capture.
+
+Lead observations report `beatIndex`, `seg`, `lead`, `sample`, sample time `t`, voltage `mv` and change from baseline `delta` in mV. The model defines the QRS window. The largest positive deflection and negative deflections before and after it must exceed 0.04 mV relative to the sample 20 ms before QRS (or sample zero). A negative complex without an R is labelled QS. ST60 samples J + 60 ms when the baseline and sample fit. Noise, filters and overlapping waves can change the observations. These are teaching aids for synthetic recordings.
+
+The measurements summarise model events and wave components. QTc uses the reference beat's correction formula and the cycle length its QT has adapted to. This can differ from the preceding RR. `pr` is `null` when P waves do not drive the ventricles (complete block, VT, absent P waves). `atrialRate` is `null` when there is no organised atrial activity. Ventricular fibrillation reports `ventricularRate: null` (asystole reports 0).
+
+`qrs`, `qt` and `qtc` can also be `null` when unmeasurable. `qtcFormula` identifies the correction used for the reference beat, including when segments use different formulas.
 
 ## The spec
+
+This is a field reference. The comments, alternatives (`|`) and ranges below are shorthand. For JSON you can paste directly into the editor, start with [this two-segment example](EDITOR.md#edit-the-json). Time is in seconds for recording and segment durations, milliseconds for PR, QRS and QT. The API accepts recording durations of 0.5–600 seconds and integer sample rates of 100–4000 Hz.
 
 ```jsonc
 {
@@ -131,41 +155,51 @@ The measurements describe what is drawn. QTc uses the spec's own formula and the
                    "interpolated": false, "aberrancy": "auto", "runLength": 5, "runRate": 160, "ensure": true } ],
     "ventricular": { "mechanism": "none|vt|polymorphic-vt|torsades|bidirectional|aivr|junctional|vf|ventricular-flutter|asystole",
                      "rate": 170, "focus": "LV-apex", "retrogradeP": "none|before|buried|after", "vfAmplitude": 0.5 },
-    "pacing":  { "mode": "none|AAI|VVI|DDD|AOO|VOO", "rate": 60, "avDelay": 170, "captureFailure": 0, "bipolar": false }
+    "pacing":  { "mode": "none|AAI|VVI|DDD|AOO|VOO", "rate": 60, "avDelay": 170, "captureFailure": 0, "ensureCaptureFailure": false, "senseFailure": 0, "bipolar": false }
   },
   "segments": [ { "duration": 5, "rhythm": {...}, "heart": {...} }, { "duration": 5, "rhythm": { "ventricular": { "mechanism": "vf" } } } ],
   "noise": { "baseline": 0.03, "muscle": 0.004, "powerline": 0, "powerlineFreq": 50, "motion": 0 },   // or false
+  "physiology": { "age": "child", "breathing": 1.5, "qtAdaptation": 0.15 },  // optional example
+  "recording": { "contact": "pop", "electrode": "V2", "start": 2, "lowPass": 35 },  // optional example
   "leadReversal": "none|LA-RA|LA-LL|RA-LL|V1-V2|precordial-reversed|V1V2-high"
 }
 ```
 
-Ectopy timing: `coupling` ≤ 2 is a fraction of the basic cycle (sinus or paced cycle length) and never falls inside the preceding T wave; a value > 2 is milliseconds and is taken literally (use it for R-on-T). Random ectopy and sinus pauses are forced once if chance has not produced one by the middle of the strip, so a preset always shows what it is named after; set `"ensure": false` on the rule (or on `pause`) for purely random behaviour.
+Ectopy timing: `coupling` ≤ 2 is a fraction of the basic cycle (sinus or paced cycle length) and never falls inside the preceding T wave; a value > 2 is milliseconds and is taken literally (use it for R-on-T). The simulator tries to show random ectopy and sinus pauses by the middle of each segment. For PVCs with multiple listed foci it targets at least two distinct visible origins. Very short strips, refractoriness and competing rhythms can prevent this. The findings list observed PVC origins. Set `"ensure": false` on the rule (or on `pause`) for purely random behaviour.
+
+The capture-failure preset sets `rhythm.pacing.ensureCaptureFailure` to `true`. With a positive `captureFailure`, the simulator forces one missed capture if a pacing stimulus falls in the middle of the segment and none has failed yet. This requires a stimulus in the window. The default for custom pacing is `false`, preserving the requested probability alone.
 
 Ventricular foci (for PVCs, VT and escape): `RVOT`, `RV-apex`, `RV-free-wall`, `LVOT`, `LV-apex`, `LV-lateral`, `LV-posterior-fascicle`, `LV-anterior-fascicle`, `septal`, `biventricular`, or a custom `{ "axis": deg, "anterior": deg, "width": ms }`.
 
-## What the engine guarantees for any spec
+Noise parameters must be finite numbers. Artefact amplitudes (`baseline`, `muscle`, `powerline`, `tremor`) accept 0–100 mV, `motion` accepts 0–1000 events per 10 s and frequencies (`baselineFreq`, `tremorFreq`, `powerlineFreq`) must be positive and at most 4000 Hz. These are input limits, not recommended settings.
 
-These hold for every configuration, not only for the presets, and are checked by `npm test` (a parameter sweep plus 400 random combinations on a fixed seed):
+The [physiology and recording guide](PHYSIOLOGY.md) describes the optional fields, processing order, parameter limits and examples. Settings apply across the recording. Explicit heart and rhythm parameters take precedence over profile defaults. `noise: false` disables ordinary noise independently of `recording`.
+
+## Model behaviour and validation
+
+The following checks cover the underlying generator (`npm test` includes a parameter sweep plus 400 random combinations on a fixed seed). Orientation and habitus can further shift axes and amplitudes. Model measurements precede noise, calibration, clipping and filtering, which can alter measured voltages and apparent times on the paper.
 
 - **Nothing is silently ignored.** Every option name and enumerated value is validated (`checkSpec`). A misspelling such as `"territory": "apical"` or `"mechanism": "sinuss"` throws an error that lists the valid choices instead of quietly drawing something else. British spellings and common synonyms are accepted and normalised (`hyperkalaemia`, `af`, `chb`, `mobitz1`, `tdp`, `pvc`, ...). Numbers must be finite and inside a plausible range.
 - **The QRS axis you ask for is the axis the limb leads show** (within about 5 degrees) for normal conduction, over the full 360 degrees and with any horizontal rotation or LV hypertrophy: the engine solves for the main vector that gives the requested net axis. `qrs.axis` is the axis of normal ventricular activation; conditions that shift the axis in a patient shift it here in the same direction, and the reported axis is always the net QRS area of what is drawn. LAFB and LPFB set the axis themselves (about -60 and +115 degrees), LBBB moves it 20-30 degrees to the left, RVH moves it to the right, a Q-wave infarct moves it away from the infarct, and RBBB adds a wide terminal S in lead I that moves the net axis a little to the right while staying in the normal range (isolated RBBB at the default axis reports about +85 degrees; a marked shift needs an added fascicular block). The T-wave axis stays in the normal quadrant when the QRS axis is deviated, so axis deviation alone never looks like ischaemia; use `t.axisShift` to move it.
 - **Voltages stay physiological.** Normal hearts stay below LVH voltage criteria at every axis (Sokolow-Lyon about 2.9-3.3 mV); `lvh: 1` meets them. Stacked settings (hypertrophy x amplitude x rotation) are compressed smoothly towards a ceiling of about 5 mV in the chest leads and 3 mV in the limb leads rather than growing without limit. Severity scales are clamped to the ranges above; `true` means 1.
 - **Reported numbers describe the tracing.** P, QRS and T axes are read from the leads as recorded, so they change with limb-lead reversal and dextrocardia. QTc equals the requested value in a regular rhythm. Ventricular fibrillation reports no ventricular rate (`null`, not 0, which is asystole); ventricular flutter reports its own rate and no atrial rate.
-- **QT follows the rate slowly.** The QT of each beat adapts to a running average of the preceding cycles (QT hysteresis), so it does not jump from beat to beat in atrial fibrillation or after a single pause.
+- **QT follows the rate slowly by default.** The QT of each beat adapts to a running average of the preceding cycles (QT hysteresis). Use `physiology.qtAdaptation` to change the response.
 - **Subsidiary pacemakers stay subsidiary.** If the escape rates are left at their defaults and a slow atrial rate is requested (for example sinus bradycardia at 30/min), the default escape rates step down below it, so the result is the bradycardia that was asked for. Escape rates given explicitly are always used as given.
 - **Combined pathology keeps its parts.** A left-ventricular infarct removes the forces of its own territory only; the late right-ventricular force of RBBB (the R' in V1) and of RVH remain. Dextrocardia reverses the limb leads and also loses voltage across the left chest leads.
-- **Einthoven and Goldberger always hold**, and no sample is ever non-finite.
+- **Limb identities** hold for the physiological projections. Added common-mode interference, offsets and clipping can break them.
 
-The model is a single moving dipole with lead-local corrections. It reproduces the diagnostic pattern of each condition; it is not a simulation of an individual patient, and the tracings are for teaching and illustration only.
+The model uses a single moving dipole with lead-local corrections. Each preset aims to illustrate selected features of a condition. Tracings are synthetic and for teaching and illustration only. See [how the generator works](DEVELOPMENT.md#from-a-preset-to-a-tracing) and [how individual examples are reviewed](../reviews/README.md).
 
 ## Render options
+
+`resolveDisplay({ gain: 5 }, getPreset('epsilon-wave').display)` preserves that preset's speed and strip leads. Missing `stripLeads` inherit `rhythmLeads`. Use `-` to invert a lead. The editor retains one recording and repaints changes such as gain, paper and speed. Library calls to `generateECG` remain synchronous and independent.
 
 | Option | Values | Default |
 |---|---|---|
 | `layout` | `3x4`, `cabrera`, `6x2`, `12x1`, `strip` | `3x4` |
 | `rhythmLeads` | leads for the rhythm strip(s) under a 12-lead | `['II']` |
 | `stripLeads`, `rowDuration` | leads and seconds per row for `strip` | `['II']`, 10 |
-| `speed` | mm/s: 25 or 50 | 25 |
+| `speed` | mm/s: 12.5, 25 or 50 | 25 |
 | `gain` | mm/mV: 5, 10 or 20 | 10 |
 | `theme` | `red`, `pink`, `green`, `blue`, `bw`, `monitor` | `red` |
 | `paperStyle` | `light`, `grey`, `night` | `light` |
@@ -174,11 +208,19 @@ The model is a single moving dipole with lead-local corrections. It reproduces t
 | `notes` | `{ summary, source, features }` or `false` | the preset's summary and link |
 | `lineWidth`, `rowHeight` | trace width, row height in mm | |
 
-SVG coordinates are millimetres, so printing at 100 % gives a true 25 mm/s, 10 mm/mV tracing.
+SVG coordinates are millimetres. At 100% print scale the drawing uses the requested speed and gain (defaults: 25 mm/s and 10 mm/mV). [Check the printed grid](EXPORTS.md#print-at-true-scale) before measuring.
+
+Unknown layouts, named themes and paper styles throw. Use finite, positive dimensions and speeds up to 1000, with at least 0.1 s per strip row. A strip needs at least one lead. Set `rhythmLeads: []` to omit the optional rhythm rows in a 12-lead layout.
+
+Unknown display keys throw. Each lead list allows up to 24 entries and strips allow up to 10,000 rows. `margin` can be zero. A custom `theme` overrides the red palette for the chosen paper style with `#RGB` or `#RRGGBB` values for `bg`, `minor`, `major`, `trace`, `text`, `cal` and `link`. Source links in `notes` must use HTTP or HTTPS.
+
+`renderSVG(ecg, { onCell })` calls `onCell` with the geometry of each rendered lead window, including repeated rhythm rows. `lead` includes any inversion prefix. `x`, `right`, `top`, `bottom` and `base` are SVG coordinates in mm; `t0` and `t1` are recording times in seconds. Map a time `t` and displayed voltage `v` in mV to `(x + (t - t0) * speed, base - v * gain)`. The callback receives a copy and leaves ordinary SVG output unchanged.
 
 ## PDF and HTML reports
 
 The PDF writer is built in (no dependencies). PDFs use the standard Helvetica font and are not compressed unless you pass a deflate function.
+
+The default **Fit to page** report displays its print scale. For physical measurements choose **Display → PDF scale → True scale**, use `--true-scale` with the CLI, or set `trueScale: true` in `renderPDF` options or `renderPDFCollection` metadata. This prints the tracing first, then the measurements and any review sheet. Oversized tracings span A4 landscape pages, numbered by row and column with 10 mm overlap for alignment. Print at **100% / Actual size** and check that each large square measures 5 mm. Browser printing may shrink the paper.
 
 ```js
 import fs from 'node:fs';
@@ -189,7 +231,7 @@ import { createECG, renderPDF, renderPDFCollection, PRESETS } from 'ecg-generato
 const { ecg, spec, preset } = createECG({ preset: 'wellens-a', seed: 3 });
 fs.writeFileSync('wellens.pdf', renderPDF(ecg, {
   title: preset.name, category: preset.category, notes: { summary: preset.summary, source: preset.source },
-  presetId: preset.id, spec, reviewSheet: true,
+  presetId: preset.id, presetVersion: preset.version, spec, reviewSheet: true,
 }));
 
 // A whole teaching set in one file, one bookmark per ECG
@@ -200,7 +242,7 @@ const items = ['normal', 'af', 'chb-narrow'].map((id) => {
 fs.writeFileSync('set.pdf', renderPDFCollection(items, { title: 'Rhythm set', deflate: (b) => zlib.deflateSync(b) }));
 ```
 
-`renderReportHTML(ecg, opts)` returns a self-contained HTML page with the ECG, measurements, summary, sources and the spec. Pass `pdfBytes` to embed a "Download PDF" button.
+`renderReportHTML(ecg, opts)` returns a self-contained HTML page with the ECG, measurements, summary, sources and the spec. **Reproduce this ECG** includes the normalised JSON with the actual seed, sampling rate and duration. Copy it into the advanced editor or pass it to `generateECG`. Display settings are separate. Pass `pdfBytes` to embed a "Download PDF" button.
 
 The review sheet lists each ECG element (rate, rhythm, axis, P wave, PR, QRS, ST, T, QT/QTc, U wave, lead consistency, noise and baseline) with an Accurate tick and a note field, six overall questions and a comments box. It can be filled in any PDF reader or printed.
 
@@ -214,7 +256,9 @@ getPreset('af').spec;                // the spec behind a preset
 Object.keys(presetCategories());     // ['Sinus', 'Atrial', …]
 ```
 
-Each preset has `id`, `name`, `category`, `spec`, `display` (render defaults), and usually `summary` (written for this project) and `source` (a link to the matching LITFL ECG Library page for real examples). `node cli.mjs --list` prints them all. See [CLINICAL-EXAMPLES.md](CLINICAL-EXAMPLES.md) for worked teaching examples.
+Each preset has a stable `id`, integer `version`, `name`, `category`, `spec`, `display` (render defaults), and usually `summary` (written for this project) and `source` (a link to the matching LITFL ECG Library page for real examples). `node cli.mjs --list` prints them all. See [CLINICAL-EXAMPLES.md](CLINICAL-EXAMPLES.md) for worked teaching examples.
+
+Pass `presetVersion` to `createECG` to require the installed revision. A mismatch throws. Keep the complete spec, seed and generator version for exact replay. The editor treats unversioned saves as revision 1 and restores unavailable revisions from their saved spec as custom cases. The catalogue contains only the current revision.
 
 ## Command line
 
@@ -227,7 +271,7 @@ npx ecg-generator --preset wpw --out wpw.pdf          # .pdf or .html picks the 
 npx ecg-generator --all --outdir gallery              # every preset + an index.html
 ```
 
-Run `npx ecg-generator --help` for every flag (`--speed`, `--gain`, `--theme`, `--style`, `--seed`, `--noise`, `--title`, `--no-notes`, …).
+See [command-line options and examples](EXPORTS.md#command-line) or run `npx ecg-generator --help`.
 
 From a clone, `node scripts/export-all-pdf.mjs library.pdf [--review] [--seed 7]` writes all presets into one PDF, optionally with review sheets.
 

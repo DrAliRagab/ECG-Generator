@@ -3,7 +3,15 @@
 
 import { DIAGNOSES } from './litfl.js';
 
-const P = (id, name, category, spec, display = {}, description = '') => ({ id, name, category, spec, display, description });
+// Stable ids outlive revisions. Increment only the affected entry when its
+// teaching content, simulation or paper defaults change. Legacy saves are v1.
+const presetRevisions = new Map([
+  ['af-slow',2], ['pacing-fail-capture',2], ['nsvt',2], ['pvc-couplet',2], ['pvc-multifocal',2],
+  ['pvc-interpolated',2], ['r-on-t',2],
+]);
+const P = (id, name, category, spec, display = {}, description = '') => ({
+  id, version:presetRevisions.get(id) ?? 1, name, category, spec, display, description,
+});
 
 export const PRESETS = [
   // ------------------------------------------------------------------ Normal & sinus
@@ -18,7 +26,7 @@ export const PRESETS = [
   P('af', 'Atrial fibrillation (controlled)', 'Atrial', { rhythm: { atrial: { mechanism: 'fibrillation' }, av: { afRate: 85 } } }),
   P('af-rvr', 'Atrial fibrillation with rapid ventricular response', 'Atrial', { rhythm: { atrial: { mechanism: 'fibrillation', fibAmplitude: 0.05 }, av: { afRate: 150 } } }),
   P('af-coarse', 'Coarse atrial fibrillation', 'Atrial', { rhythm: { atrial: { mechanism: 'fibrillation', fibAmplitude: 0.16, fibFrequency: 5.5 }, av: { afRate: 95 } } }),
-  P('af-slow', 'Atrial fibrillation with slow ventricular response', 'Atrial', { rhythm: { atrial: { mechanism: 'fibrillation', fibAmplitude: 0.06 }, av: { afRate: 48 } } }),
+  P('af-slow', 'Atrial fibrillation with slow ventricular response', 'Atrial', { rhythm: { atrial: { mechanism: 'fibrillation', fibAmplitude: 0.06 }, av: { afRate: 46, afIrregularity: 0.18 }, escape: { junctional: 32 } } }),
   P('flutter-2to1', 'Atrial flutter with 2:1 block', 'Atrial', { heart: { t: { amplitude: 0.55 } }, rhythm: { atrial: { mechanism: 'flutter', flutterRate: 300, flutterAmplitude: 0.32 }, av: { block: 'fixed', ratio: 2 } } }),
   P('flutter-4to1', 'Atrial flutter with 4:1 block', 'Atrial', { rhythm: { atrial: { mechanism: 'flutter', flutterRate: 300 }, av: { block: 'fixed', ratio: 4 } } }),
   P('flutter-variable', 'Atrial flutter with variable block', 'Atrial', { rhythm: { atrial: { mechanism: 'flutter', flutterRate: 290 }, av: { block: 'variable' } } }),
@@ -79,7 +87,7 @@ export const PRESETS = [
   P('paced-aai', 'Atrial paced rhythm (AAI)', 'Pacing', { rhythm: { atrial: { rate: 50 }, pacing: { mode: 'AAI', rate: 70 } } }),
   P('paced-vvi', 'Ventricular paced rhythm (VVI)', 'Pacing', { rhythm: { atrial: { mechanism: 'fibrillation', fibAmplitude: 0.07 }, av: { afRate: 52, afIrregularity: 0.55 }, pacing: { mode: 'VVI', rate: 70 } } }),
   P('paced-ddd', 'Dual-chamber paced rhythm (DDD)', 'Pacing', { rhythm: { atrial: { rate: 50 }, av: { block: 'complete' }, escape: { junctional: 30 }, pacing: { mode: 'DDD', rate: 70, avDelay: 160 } } }),
-  P('pacing-fail-capture', 'Pacemaker failure to capture', 'Pacing', { rhythm: { atrial: { rate: 75 }, av: { block: 'complete' }, escape: { junctionalEnabled: false, ventricular: 30 }, pacing: { mode: 'VVI', rate: 72, captureFailure: 0.4 } } }, { layout: 'strip' }),
+  P('pacing-fail-capture', 'Pacemaker failure to capture', 'Pacing', { rhythm: { atrial: { rate: 75 }, av: { block: 'complete' }, escape: { junctionalEnabled: false, ventricular: 30 }, pacing: { mode: 'VVI', rate: 72, captureFailure: 0.4, ensureCaptureFailure: true } } }, { layout: 'strip' }),
   P('pacing-fail-sense', 'Pacemaker failure to sense (asynchronous)', 'Pacing', { rhythm: { atrial: { rate: 78 }, pacing: { mode: 'VOO', rate: 66 } } }, { layout: 'strip' }),
 
   // ------------------------------------------------------------------ Conduction
@@ -168,6 +176,27 @@ for (const d of DIAGNOSES) {
 
 export function getPreset(id) {
   return PRESETS.find((p) => p.id === id);
+}
+
+// A stale reference keeps its provenance through undo and re-saving, but it
+// cannot attach the current catalogue entry's title or teaching material.
+export function savedPreset(id,version=1) {
+  if (!id) return null;
+  const current = getPreset(id);
+  return current?.version===version ? current : {id,version};
+}
+
+// Keep the starting preset for the editor, but only attach its teaching material
+// to the original case. A new seed or reordering JSON keys does not change it.
+export function caseMetadata(preset, spec) {
+  if (!preset) return { title: 'Synthetic ECG' };
+  const canonical = ({ seed, duration = 10, fs = 1000, ...rest }) => JSON.stringify({ duration, fs, ...rest }, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+  if (!preset.spec || canonical(spec) !== canonical(preset.spec)) return { title: 'Custom ECG' };
+  const { id, name, category, description, summary, source, features } = preset;
+  return { title: name, presetId: id, presetVersion:preset.version, category, description,
+    notes: summary || features ? { summary, source, features } : undefined };
 }
 
 export function presetCategories() {

@@ -4,3 +4,5 @@ site/
 *.tgz
 docs/RESEARCH.md
 docs/RELEASING.md
+docs/PROJECT-REVIEW.md
+docs/*ROADMAP*.md

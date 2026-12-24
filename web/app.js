@@ -1,12 +1,44 @@
 import {
-  generateECG, renderSVG, renderPDF, renderReportHTML, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
+  renderSVG, renderPDF, renderReportHTML, describeTracing, checkSpec, PRESETS, presetCategories, deepMerge, DEFAULT_HEART, DEFAULT_RHYTHM, TERRITORIES, FOCI,
 } from '../src/index.js';
+import { caseMetadata, savedPreset } from '../src/presets.js';
+import { resolveDisplay } from '../src/validation/display.js';
+import { recordingCache } from '../src/runtime/recording.js';
+import { simulationRunner } from '../src/runtime/simulation.js';
+import { measureTool } from './tools.js';
+import { quizTool } from './quiz.js';
+import { monitorTool } from './monitor.js';
+import { timelineTool } from './timeline.js';
+import { explainTool } from './explain.js';
+import { compareTool } from './compare.js';
+import { vectorTool } from './vector.js';
+import { physiologyTool, artefactTool } from './physiology.js';
+import { profileInput } from '../src/engine/phys-profile.js';
+import { setupSettings } from './settings.js';
+import { setupLibrary } from './library.js';
+import { setupHistory } from './history.js';
+import { setupWorkspace } from './workspace.js';
+import { settingWarnings } from '../src/validation/consistency.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const clone = (x) => JSON.parse(JSON.stringify(x ?? {}));
 
-const state = { spec: { seed: 7, duration: 10 }, presetName: 'Normal sinus rhythm', lastSvg: '', timer: null };
+const state = { spec: { seed: 7, duration: 10 }, timer: null, jsonDirty: false };
+const recordings = recordingCache();
+// The standalone file runs a classic inline script. Reuse its source for the
+// worker so file:// needs neither a server nor a second copy of the engine.
+const inlineApp = document.currentScript?.textContent;
+function createSimulationWorker() {
+  if (!inlineApp) return new Worker(new URL('./worker.js',document.baseURI),{type:'module'});
+  const url = URL.createObjectURL(new Blob([inlineApp],{type:'text/javascript'}));
+  try { return new Worker(url); }
+  finally { URL.revokeObjectURL(url); }
+}
+const simulation = simulationRunner(createSimulationWorker,ecg=>{
+  recordings.store(ecg);
+  paintRecording(ecg);
+},generationError);
 
 // ------------------------------------------------------------------ helpers
 function getPath(obj, path) {
@@ -23,12 +55,13 @@ function setPath(obj, path, val) {
   else o[ks[ks.length - 1]] = val;
 }
 function effective() {
+  const input = profileInput(state.spec);
   return {
     duration: 10,
     leadReversal: 'none',
     ...state.spec,
-    rhythm: deepMerge(DEFAULT_RHYTHM, state.spec.rhythm || {}),
-    heart: deepMerge(DEFAULT_HEART, state.spec.heart || {}),
+    rhythm: deepMerge(DEFAULT_RHYTHM, input.rhythm || {}),
+    heart: deepMerge(DEFAULT_HEART, input.heart || {}),
   };
 }
 function parseVal(el) {
@@ -118,15 +151,15 @@ function scorePreset(e, terms) {
   }
   return total;
 }
-function searchPresets(q) {
+function searchPresets(q,limit=40) {
   const raw = psNorm(q).trim().split(/\s+/).filter(Boolean);
   if (!raw.length) return [];
-  const terms = raw.map((w) => ({ word: w, alts: PS_ALIASES[w] ? PS_ALIASES[w].split('|') : [] }));
+  const terms = raw.map((w) => ({ word: w, alts: Object.hasOwn(PS_ALIASES,w) ? PS_ALIASES[w].split('|') : [] }));
   return searchIndex
     .map((e) => ({ p: e.p, s: scorePreset(e, terms) }))
     .filter((r) => r.s > 0)
     .sort((a, b) => b.s - a.s || a.p.name.localeCompare(b.p.name))
-    .slice(0, 40)
+    .slice(0, limit)
     .map((r) => r.p);
 }
 const psEsc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -141,7 +174,7 @@ function setupPresetSearch() {
   buildSearchIndex();
   const input = $('#presetSearch'), list = $('#presetResults');
   let results = [], active = -1;
-  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
   const render = (reset) => {
     const q = input.value;
     results = searchPresets(q);
@@ -182,14 +215,6 @@ function setupPresetSearch() {
   // mousedown (not click) so the choice lands before the input's blur closes the list
   list.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-id]'); if (li) { e.preventDefault(); choose(li.dataset.id); } });
   input.addEventListener('blur', () => setTimeout(close, 120));
-  // "/" focuses the search box from anywhere (unless typing in another field)
-  document.addEventListener('keydown', (e) => {
-    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
-      e.preventDefault();
-      if ($('main').classList.contains('collapsed')) setPanelCollapsed(false);
-      input.focus(); input.select();
-    }
-  });
 }
 
 // ------------------------------------------------------------------ light / dark theme
@@ -223,27 +248,34 @@ function setupThemeToggle() {
 
 // ------------------------------------------------------------------ collapsible side panel
 function setPanelCollapsed(collapsed, remember = true) {
+  const drawer = isPhone() && !collapsed;
+  const release = $('.view').inert;
+  for (const el of $$('header,.view,#quickBar')) el.inert = drawer;
   $('main').classList.toggle('collapsed', collapsed);
+  $('#mobilePanel').setAttribute('aria-expanded',String(drawer));
+  if (drawer) $('#editorClose').focus();
+  else if (release) $(isPhone()?'#mobilePanel':'#btnPanel').focus({preventScroll:true});
   const b = $('#btnPanel');
   b.setAttribute('aria-expanded', String(!collapsed));
   const label = collapsed ? 'Show settings ( [ )' : 'Hide settings ( [ )';
   b.title = label; b.setAttribute('aria-label', label.replace(/ \(.*$/, ''));
-  if (remember && !isPhone()) { try { localStorage.setItem('ecg.panelCollapsed', collapsed ? '1' : '0'); } catch { /* storage unavailable */ } }
+  if (remember && !isPhone()) {
+    state.desktopCollapsed = collapsed;
+    try { localStorage.setItem('ecg.panelCollapsed', collapsed ? '1' : '0'); } catch { /* storage unavailable */ }
+  }
 }
 // On phones and tablets the controls are a drawer over the ECG: closed at start, and closed again after a preset
 // is chosen so the new tracing is in view. The saved open/closed choice is the desktop one only.
 const isPhone = () => !!(window.matchMedia && window.matchMedia('(max-width: 900px)').matches);
 function setupPanelToggle() {
-  let saved = false;
-  try { saved = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
-  setPanelCollapsed(isPhone() || saved, false);
+  state.desktopCollapsed = false;
+  try { state.desktopCollapsed = localStorage.getItem('ecg.panelCollapsed') === '1'; } catch { /* storage unavailable */ }
+  setPanelCollapsed(isPhone() || state.desktopCollapsed, false);
   $('#scrim').onclick = () => setPanelCollapsed(true, false);
+  $('#editorClose').onclick = () => setPanelCollapsed(true,false);
   $('#btnPanel').onclick = () => setPanelCollapsed(!$('main').classList.contains('collapsed'));
-  // "[" toggles the panel from anywhere (unless typing in a field)
-  document.addEventListener('keydown', (e) => {
-    if (e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
-      e.preventDefault(); setPanelCollapsed(!$('main').classList.contains('collapsed'));
-    }
+  matchMedia('(max-width:900px)').addEventListener('change',()=>{
+    if (!$('#paperView').classList.contains('expanded')) setPanelCollapsed(isPhone() || state.desktopCollapsed,false);
   });
 }
 
@@ -270,6 +302,10 @@ function renderInfarcts() {
     row.innerHTML = `<select data-k="territory">${Object.keys(TERRITORIES).map((t) => `<option ${t === mi.territory ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select data-k="stage">${STAGES.map(([v, l]) => `<option value="${v}" ${v === (mi.stage || 'acute') ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <div style="display:flex;gap:4px"><input data-k="size" type="number" step="0.1" min="0.2" max="2" value="${mi.size ?? 1}" title="size"><button type="button" data-k="del" title="remove">×</button></div>`;
+    for (const field of row.querySelectorAll('[data-k]')) {
+      const key = field.dataset.k;
+      field.setAttribute('aria-label',key==='del' ? `Remove infarct ${i+1}` : `Infarct ${i+1} ${key}`);
+    }
     row.addEventListener('change', (e) => {
       const k = e.target.dataset.k;
       if (!k || k === 'del') return;
@@ -286,6 +322,7 @@ function specToUi() {
   const eff = effective();
   for (const el of $$('[data-path]')) writeVal(el, getPath(eff, el.dataset.path));
   const r = eff.rhythm, h = eff.heart, c = h.conditions || {};
+  $('#rvForceLabel').textContent = c.paediatric ? 'RV force' : 'RVH';
   // escape
   const esc = r.escape;
   let type = 'none', rate = 40;
@@ -320,6 +357,7 @@ function specToUi() {
   $('#segWarn').style.display = state.spec.segments ? 'block' : 'none';
   renderInfarcts();
   $('#json').value = JSON.stringify(state.spec, null, 2);
+  state.refreshSettings();
 }
 
 const ui = (name) => $(`[data-ui="${name}"]`);
@@ -406,23 +444,28 @@ function uiToSpec(name) {
 // ------------------------------------------------------------------ generate & export
 function displayOpts() {
   const leads = ui('leads').value.split(',').map((x) => x.trim()).filter(Boolean);
-  return {
+  return resolveDisplay({
     layout: ui('layout').value,
-    rhythmLeads: leads.length ? leads : ['II'],
-    stripLeads: leads.length ? leads : ['II'],
-    rowDuration: Number(ui('rowDuration').value) || 10,
+    rhythmLeads: leads.length ? leads : undefined,
+    rowDuration: ui('rowDuration').value === '' ? undefined : Number(ui('rowDuration').value),
     speed: Number(ui('speed').value),
     gain: Number(ui('gain').value),
     theme: ui('theme').value,
     paperStyle: state.paperStyle || 'light',
-    title: ui('title').value || state.presetName,
-    notes: state.notes || undefined,
-  };
+    title: ui('title').value || state.meta.title,
+  });
 }
 
-function showAbout() {
+function showAbout(ecg) {
   const el = $('#about');
-  const n = state.notes;
+  const n = state.meta.notes;
+  if (!state.meta.presetId) {
+    const findings = describeTracing(ecg).map(({ label, groups }) =>
+      [label, ...groups.flatMap((g) => g.items)].filter(Boolean).join(' · '));
+    el.textContent = 'In this tracing: ' + findings.join(' | ');
+    el.hidden = false;
+    return;
+  }
   if (!n) { el.hidden = true; el.innerHTML = ''; return; }
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   el.hidden = false;
@@ -433,25 +476,84 @@ function showAbout() {
   el.innerHTML = `<b>About this diagnosis.</b> ${n.summary ? esc(n.summary) : ''}${kf}${src}`;
 }
 
-function generate() {
-  const t = performance.now();
+function setExports(enabled) {
+  for (const button of $$('[data-tool],#mobileExport')) button.disabled = !enabled;
+  for (const id of ['btnSvg', 'btnPng', 'btnPdf']) $('#' + id).disabled = !enabled;
+  const link = $('#btnOpen');
+  link.setAttribute('aria-disabled', String(!enabled));
+  if (enabled) link.href = '#';
+  else link.removeAttribute('href');
+}
+
+function showWarnings(messages) {
+  for (const box of $$('.settingWarnings')) {
+    box.hidden = !messages.length;
+    box.replaceChildren(...messages.map(text=>{
+      const item = document.createElement('li');
+      item.textContent = text;
+      return item;
+    }));
+  }
+}
+
+function invalidate(message) {
+  simulation.invalidate();
+  showWarnings([]);
+  state.history.pending();
+  clearTimeout(state.timer);
+  state.lastEcg = null;
+  state.lastSvg = '';
+  setExports(false);
+  $('#about').hidden = true;
+  $('#inspector').hidden = true;
+  $('#meta').textContent = message;
+  $('#editorError').textContent = message.startsWith('Error:') ? message : '';
+}
+
+function generationError(err) {
+  invalidate('Error: ' + err.message);
+  $('#ecg').replaceChildren();
+}
+
+function paintRecording(ecg) {
   try {
-    const ecg = generateECG(clone(state.spec));
-    const svg = renderSVG(ecg, { ...displayOpts(), notes: undefined }); // the summary is shown in the About panel, not on the paper
+    state.meta = caseMetadata(state.presetRef, state.spec);
+    const display = displayOpts();
+    const svg = renderSVG(ecg, display);
     state.lastSvg = svg;
     state.lastEcg = ecg;
+    state.history.commit();
     $('#ecg').innerHTML = svg;
-    const m = ecg.measurements;
-    $('#meta').textContent = `${m.ventricularRate ?? '—'} bpm · PR ${m.pr ?? '—'} · QRS ${m.qrs ?? '—'} · QT/QTc ${m.qt ?? '—'}/${m.qtc ?? '—'} · axis ${m.qrsAxis ?? '—'}° · ${Math.round(performance.now() - t)} ms`;
-  } catch (err) {
-    console.error(err);
-    $('#meta').textContent = 'Error: ' + err.message;
-  }
+    showAbout(ecg);
+    setExports(true);
+    $('#meta').textContent = '';
+    $('#editorError').textContent = '';
+    showWarnings(settingWarnings(ecg));
+    state.updateWorkspace(ecg,display);
+  } catch (err) { generationError(err); }
+}
+
+function generate() {
+  if (state.jsonDirty) return;
+  clearTimeout(state.timer);
+  try {
+    const { spec, cached } = recordings.prepare(state.spec);
+    state.spec.seed = spec.seed;
+    if (cached) {
+      simulation.invalidate();
+      paintRecording(cached);
+    }
+    else {
+      invalidate('Updating ECG.');
+      simulation.run(clone(spec));
+    }
+  } catch (err) { generationError(err); }
   $('#json').value = JSON.stringify(state.spec, null, 2);
 }
 
 function changed() {
-  clearTimeout(state.timer);
+  if (state.jsonDirty) return;
+  invalidate('Updating ECG…');
   state.timer = setTimeout(generate, 120);
 }
 
@@ -462,24 +564,20 @@ function download(name, blob) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-const fileBase = () => (ui('title').value || state.presetName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ecg';
+const fileBase = () => (ui('title').value || state.meta.title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ecg';
 
 // Context for the PDF and the new-tab report: display options plus what we know about the preset.
 // The preset id is only named as "the way to reproduce this" while the spec still equals the preset.
 function reportCtx() {
-  const p = state.presetRef;
-  const noSeed = (o) => { const c = clone(o); delete c.seed; return JSON.stringify(c); };
-  const same = !!p && !state.variant && noSeed(state.spec) === noSeed(p.spec);
   return {
+    ...state.meta,
     ...displayOpts(),
-    category: p?.category,
-    description: p?.description,
-    presetId: same ? p.id : undefined,
-    spec: clone(state.spec),
+    spec: state.lastEcg.spec,
     generatedAt: new Date(),
     pageTheme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     fileBase: fileBase(),
     reviewSheet: $('#reviewSheet').checked, // a fillable clinical review sheet after the ECG
+    trueScale: $('#pdfScale').value === 'actual',
   };
 }
 
@@ -511,6 +609,8 @@ function prepareReportLink(e) {
 
 function exportPng() {
   const svg = state.lastSvg;
+  if (!svg) return;
+  const name = fileBase() + '.png';
   const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   const pxPerMm = 8; // ~200 dpi
   const w = Math.round(Number(vb[1]) * pxPerMm), h = Math.round(Number(vb[2]) * pxPerMm);
@@ -521,7 +621,7 @@ function exportPng() {
     c.width = w; c.height = h;
     c.getContext('2d').drawImage(img, 0, 0, w, h);
     URL.revokeObjectURL(url);
-    c.toBlob((b) => download(fileBase() + '.png', b), 'image/png');
+    c.toBlob((b) => { if (b && state.lastSvg === svg) download(name, b); }, 'image/png');
   };
   img.src = url;
 }
@@ -544,44 +644,109 @@ function surprise() {
     (s) => setPath(s, 'heart.infarcts', [{ territory: pick(Object.keys(TERRITORIES)), stage: pick(['acute', 'old', 'evolving']) }]),
   ];
   if (!spec.segments && r() < 0.7) pick(extras)(spec);
-  state.spec = spec;
-  state.presetName = base.name + ' (variant)';
-  state.presetRef = base;
-  state.variant = true;
-  state.notes = (base.summary || base.features) ? { summary: base.summary, source: base.source, features: base.features } : null;
-  showAbout();
   $('#preset').value = base.id;
-  ui('title').value = '';
-  specToUi();
-  generate();
+  applyPreset(base, spec);
 }
 
 // ------------------------------------------------------------------ wire up
 function loadPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
-  const seed = state.spec.seed ?? 7;
-  state.spec = clone(p.spec);
-  state.spec.seed = seed;
-  state.presetName = p.name;
+  $('#preset').value = id;
+  applyPreset(p, { ...clone(p.spec), seed: state.spec.seed ?? 7 });
+}
+
+function applyPreset(p, spec) {
+  state.newBase = true;
+  state.rememberPreset(p.id);
+  state.spec = spec;
+  state.jsonDirty = false;
   state.presetRef = p;
-  state.variant = false;
-  state.notes = (p.summary || p.features) ? { summary: p.summary, source: p.source, features: p.features } : null;
-  showAbout();
-  ui('gain').value = String(p.display.gain || 10);
-  ui('layout').value = p.display.layout || (ui('layout').value === 'strip' ? '3x4' : ui('layout').value);
-  if (p.display.rowDuration) ui('rowDuration').value = p.display.rowDuration;
+  const { layout, gain, speed, rowDuration, rhythmLeads, stripLeads } = resolveDisplay(p.display);
+  ui('layout').value = layout;
+  ui('gain').value = gain;
+  ui('speed').value = speed;
+  ui('rowDuration').value = rowDuration;
+  ui('leads').value = (layout === 'strip' ? stripLeads : rhythmLeads).join(',');
   $('#presetNote').textContent = '';
   ui('title').value = '';
   specToUi();
   generate();
 }
 
+function setupTraining() {
+  const dialog = $('#training'), root = $('#toolBody');
+  let cleanup, timelineDraft;
+  function close() {
+    cleanup?.();
+    cleanup = null;
+    root.replaceChildren();
+    dialog.close();
+  }
+  function open(name, data) {
+    cleanup?.();
+    root.replaceChildren();
+    $('#toolTitle').textContent = name;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    cleanup = tools[name]({ root, ecg: state.lastEcg, display: displayOpts(), download, open, close, data,
+      applyScenario, applySpec, timelineDraft, saveDraft: rows => { timelineDraft = rows; } });
+  }
+  function applySpec(spec) {
+    close();
+    const selector = $('#preset');
+    let custom = selector.querySelector('option[value=""]');
+    if (!custom) {
+      custom = new Option('Custom ECG', '');
+      custom.disabled = true;
+      selector.prepend(custom);
+    }
+    custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
+    selector.value = '';
+    state.presetRef = null;
+    state.spec = clone(spec);
+    ui('title').value = 'Custom ECG';
+    specToUi();
+    generate();
+  }
+  function applyScenario(spec) {
+    state.newBase = true;
+    ui('layout').value = 'strip';
+    ui('leads').value = 'II,V3';
+    ui('rowDuration').value = '10';
+    applySpec(spec);
+  }
+  const tools = { Measure: measureTool, Quiz: quizTool, Monitor: monitorTool, Timeline: timelineTool, 'Show me why': explainTool, Compare: compareTool,
+    Vectorcardiography: vectorTool, Physiology: physiologyTool, Artefacts: artefactTool };
+  for (const name of Object.keys(tools)) {
+    const button = document.createElement('button');
+    button.dataset.tool = name;
+    button.textContent = name;
+    button.onclick = () => { $('#toolsMenu').close(); open(name); };
+    $('#toolButtons').append(button);
+  }
+  $('#closeTool').onclick = close;
+  dialog.oncancel = e => { e.preventDefault(); close(); };
+  dialog.onkeydown = e => e.stopPropagation();
+}
+
 function init() {
+  setupTraining();
   buildPresetSelect();
   setupPresetSearch();
+  state.rememberPreset = setupLibrary(searchPresets, id=>{
+    loadPreset(id);
+    if (isPhone()) setPanelCollapsed(true,false);
+  });
   setupPanelToggle();
   setupThemeToggle();
   buildFoci();
+  state.refreshSettings = setupSettings($('#panel'));
+  state.updateWorkspace = setupWorkspace(state,setPanelCollapsed,isPhone);
+  $('#panel').addEventListener('input', (event) => {
+    if (!state.jsonDirty && event.target.matches('input[data-path], input[data-ui], input[data-k]')) {
+      invalidate('Updating ECG…');
+    }
+  }, true);
   $('#preset').addEventListener('change', (e) => { loadPreset(e.target.value); if (isPhone()) setPanelCollapsed(true, false); });
   for (const el of $$('[data-path]')) {
     el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
@@ -597,15 +762,18 @@ function init() {
       changed();
     });
   }
-  $('#btnGen').onclick = generate;
-  $('#btnSeed').onclick = () => { state.spec.seed = Math.floor(Math.random() * 1e6); specToUi(); generate(); };
+  $('#btnGen').onclick = () => state.jsonDirty ? $('#btnApplyJson').click() : generate();
+  $('#btnSeed').onclick = () => {
+    if (state.jsonDirty) return;
+    state.spec.seed = Math.floor(Math.random() * 1e6); specToUi(); generate();
+  };
   $('#btnAddMI').onclick = () => {
     const list = getPath(state.spec, 'heart.infarcts') || [];
     list.push({ territory: 'inferior', stage: 'acute', size: 1 });
     setPath(state.spec, 'heart.infarcts', list);
     renderInfarcts(); changed();
   };
-  $('#btnSvg').onclick = () => download(fileBase() + '.svg', new Blob([state.lastSvg], { type: 'image/svg+xml' }));
+  $('#btnSvg').onclick = () => { if (state.lastSvg) download(fileBase() + '.svg', new Blob([state.lastSvg], { type: 'image/svg+xml' })); };
   $('#btnPng').onclick = exportPng;
   $('#btnPdf').onclick = exportPdf;
   // review-sheet choice for the PDF download, remembered between visits
@@ -613,11 +781,6 @@ function init() {
   $('#reviewSheet').onchange = (e) => { try { localStorage.setItem('ecg.reviewSheet', e.target.checked ? '1' : '0'); } catch { /* storage unavailable */ } };
   $('#btnOpen').addEventListener('click', prepareReportLink);
   $('#btnRandom').onclick = surprise;
-  $('#actual').onclick = (e) => {
-    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-    e.currentTarget.setAttribute('aria-pressed', String(on));
-    $('#ecg').classList.toggle('actual', on);
-  };
   // paper style (Light / Grey / Night): independent of the page theme; remembered between visits
   const segBtns = [...document.querySelectorAll('.seg button[data-style]')];
   const setPaperStyle = (style, regen = true) => {
@@ -630,6 +793,23 @@ function init() {
   let savedStyle = 'light';
   try { savedStyle = localStorage.getItem('ecg.paperStyle') || 'light'; } catch { /* storage unavailable */ }
   setPaperStyle(savedStyle, false);
+  state.history = setupHistory(state,({spec,display,preset,presetVersion})=>{
+    clearTimeout(state.timer);
+    state.jsonDirty = state.newBase = false;
+    state.presetRef = savedPreset(preset,presetVersion);
+    state.spec = clone(spec);
+    const selector = $('#preset');
+    if (!state.presetRef?.spec) {
+      let custom = selector.querySelector('option[value=""]');
+      if (!custom) { custom = new Option('Custom ECG',''); custom.disabled=true; selector.prepend(custom); }
+      custom.textContent = spec.segments ? 'Custom timeline' : 'Custom ECG';
+    }
+    selector.value = state.presetRef?.spec ? preset : '';
+    for (const key of ['layout','leads','rowDuration','speed','gain','theme','title']) ui(key).value = display[key];
+    setPaperStyle(display.paperStyle,false);
+    specToUi();
+    generate();
+  });
   segBtns.forEach((b, i) => {
     b.onclick = () => setPaperStyle(b.dataset.style);
     b.onkeydown = (e) => {
@@ -640,9 +820,21 @@ function init() {
       setPaperStyle(n.dataset.style); n.focus();
     };
   });
+  $('#json').oninput = () => {
+    state.jsonDirty = true;
+    invalidate('Apply JSON to update the ECG.');
+  };
   $('#btnApplyJson').onclick = () => {
-    try { state.spec = JSON.parse($('#json').value); specToUi(); generate(); }
-    catch (err) { alert('Invalid JSON: ' + err.message); }
+    try {
+      state.spec = checkSpec(JSON.parse($('#json').value));
+      state.jsonDirty = false;
+      specToUi();
+      generate();
+    } catch (err) {
+      state.jsonDirty = true;
+      invalidate('Error: ' + err.message);
+      $('#ecg').replaceChildren();
+    }
   };
   $('#btnCopyJson').onclick = () => navigator.clipboard.writeText($('#json').value);
   loadPreset('normal');

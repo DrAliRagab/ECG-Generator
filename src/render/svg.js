@@ -1,10 +1,13 @@
 // SVG renderer. All geometry is in millimetres (viewBox units = mm), so printing at 100 %
 // gives a true 25 mm/s, 10 mm/mV tracing.
 
+import { filterCaption } from '../engine/phys-recording.js';
+import { resolveDisplay } from '../validation/display.js';
+
 export const PROJECT_URL = 'https://github.com/DrAliRagab/ECG-Generator';
 
 export const GRID_THEMES = {
-  red:     { bg: '#fffafa', minor: '#f7c9c9', major: '#e88a8a', trace: '#111111', text: '#5a1d1d', cal: '#111111' },
+  red:     { bg: '#ffffff', minor: '#f7c9c9', major: '#e88a8a', trace: '#111111', text: '#5a1d1d', cal: '#111111' },
   pink:    { bg: '#fff5f7', minor: '#f9c6d3', major: '#ef7f9c', trace: '#111111', text: '#5a1d2d', cal: '#111111' },
   green:   { bg: '#fbfffb', minor: '#cfe9cf', major: '#79bf7d', trace: '#111111', text: '#1d4a1f', cal: '#111111' },
   blue:    { bg: '#fafcff', minor: '#cddff3', major: '#7ea6d8', trace: '#0b1020', text: '#1b2f52', cal: '#0b1020' },
@@ -61,14 +64,14 @@ function esc(s) {
 function leadData(leads, name) {
   const key = String(name).startsWith('-') ? String(name).slice(1) : name;
   const a = leads[key];
-  if (!a) throw new Error(`Unknown lead "${name}" (available: ${Object.keys(leads).join(', ')}; prefix with "-" to invert)`);
+  if (!Object.hasOwn(leads, key) || !a) throw new Error(`Unknown lead "${name}" (available: ${Object.keys(leads).join(', ')}; prefix with "-" to invert)`);
   return key === name ? a : a.map((v) => -v);
 }
 
 /** Build row/cell structure for a layout. Each cell: {lead, t0, t1}. */
 function buildRows(layout, duration, opts) {
   const rows = [];
-  const rl = opts.rhythmLeads ?? ['II'];
+  const rl = opts.rhythmLeads;
   if (layout === '3x4' || layout === 'cabrera') {
     const grid = layout === 'cabrera' ? LAYOUT_CABRERA : LAYOUT_3x4;
     const w = duration / 4;
@@ -84,8 +87,9 @@ function buildRows(layout, duration, opts) {
     for (const lead of ['I', 'II', 'III', 'aVR', 'aVL', 'aVF', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6']) rows.push([{ lead, t0: 0, t1: duration }]);
   } else {
     // 'strip': long rhythm strip(s), wrapped every rowDuration seconds
-    const leads = opts.stripLeads ?? rl;
-    const rowDur = Math.min(opts.rowDuration ?? 10, duration);
+    const leads = opts.stripLeads;
+    const rowDur = Math.min(opts.rowDuration, duration);
+    if (Math.ceil(duration/rowDur)*leads.length>10000) throw Error('Strip exceeds 10000 rows; increase rowDuration or reduce stripLeads');
     for (let t = 0; t < duration - 1e-6; t += rowDur) {
       for (const lead of leads) rows.push([{ lead, t0: t, t1: Math.min(duration, t + rowDur), timeLabel: leads.length === 1 || lead === leads[0] }]);
     }
@@ -119,23 +123,28 @@ function tracePoints(arr, fs, t0, t1, x0, yBase, speed, gain, resolutionMm = 0.1
 /**
  * Render an ECG object (from generateECG) to an SVG string.
  * opts: { layout, rhythmLeads, stripLeads, rowDuration, speed, gain, theme, paperStyle, title, subtitle,
- *         header, footer, measurements, lineWidth, rowHeight, clip, filterLabel, info }
+ *         header, footer, measurements, lineWidth, rowHeight, margin, filterLabel, info }
  */
 export function renderSVG(ecg, opts = {}) {
-  const layout = opts.layout ?? '3x4';
-  const speed = opts.speed ?? 25;
-  const gain = opts.gain ?? 10;
-  const themes = PAPER_STYLES[opts.paperStyle] || GRID_THEMES;
-  const theme = typeof opts.theme === 'object' && opts.theme ? { ...themes.red, ...opts.theme } : themes[opts.theme ?? 'red'] || themes.red;
+  opts = resolveDisplay(opts);
+  const { layout, speed, gain } = opts;
+  const themes = PAPER_STYLES[opts.paperStyle];
+  const theme = typeof opts.theme === 'object' ? { ...themes.red, ...opts.theme } : themes[opts.theme];
   const duration = Math.min(opts.duration ?? ecg.duration, ecg.duration);
   const rows = buildRows(layout, duration, opts);
+  // Inverting a lead copies its samples. Reuse that array across wrapped rows.
+  const traces = new Map();
+  function traceFor(name) {
+    if (!traces.has(name)) traces.set(name,leadData(ecg.leads,name));
+    return traces.get(name);
+  }
   const compactHeader = opts.header === 'compact'; // one line on the paper: title (+ subtitle) left, info right
   const showHeader = opts.header !== false && !compactHeader;
   const showFooter = opts.footer !== false;
   const lw = opts.lineWidth ?? 0.32;
 
   const rowH = opts.rowHeight ?? (layout === '12x1' ? Math.max(20, 2.6 * gain) : layout === '6x2' ? Math.max(22, 3 * gain) : Math.max(26, 3.6 * gain));
-  const calW = 10; // mm reserved for the calibration pulse
+  const calW = Math.max(10, 5 + 0.2 * speed); // pulse starts at 3 mm; leave 2 mm before the trace
   const margin = opts.margin ?? 6; // paper border around the grid (the PDF sheet asks for a thin one)
   const estGridW = calW + Math.max(...rows.map((r) => r[r.length - 1].t1 - r[0].t0)) * speed;
   const titleW = String(opts.title ?? 'Synthetic ECG').length * 2.6; // ~mm at 4.6 bold
@@ -160,7 +169,7 @@ export function renderSVG(ecg, opts = {}) {
   const rowExt = rows.map((row) => {
     let up = gain, down = 0; // the calibration pulse is 1 mV tall
     for (const cell of row) {
-      const a = leadData(ecg.leads, cell.lead);
+      const a = traceFor(cell.lead);
       const i1 = Math.min(a.length - 1, Math.ceil(cell.t1 * ecg.fs));
       for (let i = Math.max(0, Math.floor(cell.t0 * ecg.fs)); i <= i1; i++) {
         const v = a[i] * gain;
@@ -247,7 +256,9 @@ export function renderSVG(ecg, opts = {}) {
     out.push(`<polyline points="${cx},${base} ${cx + 1},${base} ${cx + 1},${base - gain} ${cx + 1 + cw},${base - gain} ${cx + 1 + cw},${base} ${cx + calW - 2},${base}" fill="none" stroke="${theme.cal}" stroke-width="${lw}" stroke-linejoin="miter"/>`);
     let x = gx + calW;
     row.forEach((cell, c) => {
-      const data = leadData(ecg.leads, cell.lead);
+      opts.onCell?.({ ...cell, x, base, speed, gain, top: r ? top : gy,
+        bottom: r === rows.length - 1 ? gy + gridH : top + rowH, right: x + (cell.t1 - cell.t0) * speed });
+      const data = traceFor(cell.lead);
       const pts = tracePoints(data, ecg.fs, cell.t0, cell.t1, x, base, speed, gain);
       paths.push(`<polyline points="${pts}" fill="none" stroke="${theme.trace}" stroke-width="${lw}" stroke-linejoin="round" stroke-linecap="round"/>`);
       const label = cell.lead;
@@ -266,7 +277,7 @@ export function renderSVG(ecg, opts = {}) {
 
   if (showFooter) {
     const fy = gy + gridH + 5.5;
-    const filt = opts.filterLabel ?? '0.05–150 Hz';
+    const filt = opts.filterLabel ?? filterCaption(ecg.spec?.recording);
     out.push(`<text x="${gx}" y="${fy}" font-size="3" fill="${theme.text}" xml:space="preserve">${speed} mm/s    ${gain} mm/mV    ${esc(filt)}    ${layout === 'strip' ? 'Rhythm strip' : '12-lead'}    seed ${esc(ecg.seed)}</text>`);
     const notice = 'For education / illustration · not patient data';
     const link = `<a href="${PROJECT_URL}" xlink:href="${PROJECT_URL}" target="_blank"><tspan fill="${theme.link || '#1a4fa0'}">${PROJECT_URL.replace(/^https:\/\//, '')}</tspan></a>`;

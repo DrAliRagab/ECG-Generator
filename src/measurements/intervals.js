@@ -1,132 +1,27 @@
-// generateECG(spec): the end-to-end pipeline
-//   spec → rhythm simulation → beat morphology → VCG synthesis → 12-lead projection → artifacts
+import { buildProjection } from '../engine/leads.js';
+import { correctQT, buildP } from '../engine/morphology.js';
+import { orientComponents } from '../engine/phys-profile.js';
+import { netVector, hexAxis } from './axis.js';
 
-import { makeRng, scale, add } from './math.js';
-import { buildProjection, applyLeadReversal, LEADS, PROJ } from './leads.js';
-import { buildP, buildQRST, correctQT } from './morphology.js';
-import { simulate } from './rhythm.js';
-import { checkSpec } from './validate.js';
-import { renderPlaced, project } from './synth.js';
-import { addContinuous, addSpikes, addArtifacts } from './continuous.js';
-
-export const DEFAULT_NOISE = { baseline: 0.03, muscle: 0.004, powerline: 0, powerlineFreq: 50, motion: 0 };
-
-export function generateECG(spec = {}) {
-  spec = checkSpec(spec); // unknown or misspelled options throw instead of being silently ignored
-  const fs = spec.fs ?? 1000;
-  const duration = spec.duration ?? 10;
-  const seed = spec.seed ?? Math.floor(Math.random() * 1e9);
-  const rng = makeRng(seed);
-
-  const sim = simulate({ ...spec, duration }, rng);
-  const segHeart = (i) => sim.segments[i].heart;
-  const segRhythm = (i) => sim.segments[i].rhythm;
-
-  const placed = [];
-  const margin = 1.5;
-
-  // ---- atrial waves
-  for (const a of sim.atrial) {
-    if (a.t < -margin || a.t > duration + 0.5) continue;
-    if (a.kind === 'flutter' || a.kind === 'fib') continue;
-    const r = segRhythm(a.seg);
-    if (r.ventricular.mechanism === 'vf') continue;
-    const heart = segHeart(a.seg);
-    const kind = a.kind === 'sinus' ? 'sinus' : a.kind === 'retrograde' ? 'retrograde' : a.kind === 'paced' ? 'paced' : 'ectopic';
-    const opts = { kind, axis: a.axis, variation: { amp: 1 + 0.03 * rng.normal() } };
-    if (a.shape) { opts.pd = [100, 80, 120][a.shape]; opts.variation.amp *= [1, 0.75, 1.3][a.shape]; }
-    const p = buildP(heart, opts);
-    placed.push({ origin: a.t, components: p.components, type: 'P' });
-  }
-
-  // ---- patient-specific micro-structure of the QRS (fixed per segment, like a real patient's)
-  const micro = sim.segments.map((sg) => {
-    const n = sg.heart.realism?.micro ?? 3;
-    const out = [];
-    for (let k = 0; k < n; k++) {
-      const th = rng() * Math.PI * 2, ph = (rng() - 0.5) * Math.PI;
-      const amp = (0.035 + 0.045 * rng()) * (sg.heart.realism?.microScale ?? 1);
-      out.push({ frac: 0.25 + 0.55 * rng(), s: 3 + 2.5 * rng(), v: [Math.cos(th) * Math.cos(ph) * amp, Math.sin(th) * Math.cos(ph) * amp, Math.sin(ph) * amp] });
-    }
-    return out;
-  });
-
-  // ---- ventricular complexes
-  const beats = [];
-  for (const v of sim.ventricular) {
-    if (v.t < -margin || v.t > duration + 0.5) continue;
-    const heart = segHeart(v.seg);
-    const resp = Math.sin(2 * Math.PI * (segRhythm(v.seg).atrial.respRate / 60) * v.t);
-    const variation = { frontal: 4 * resp, amp: 1 + 0.04 * resp + 0.012 * rng.normal() };
-    let kind = v.kind;
-    if (kind === 'junctional') kind = 'conducted';
-    const b = buildQRST(heart, {
-      kind,
-      rr: v.rrQT ?? v.rr,
-      focus: v.focus,
-      fast: v.fast,
-      fusion: v.fusion,
-      preexcitation: v.preexcitation,
-      torsadesPhase: v.torsadesPhase,
-      amplitude: v.amplitude,
-      alternans: v.alternans,
-      micro: micro[v.seg],
-      variation,
-    });
-    if (spec.leadReversal === 'V1V2-high' && (kind === 'conducted' || kind === 'aberrant')) {
-      // Electrodes over the outflow tract also record its late activation as a small terminal r' and a
-      // negative T wave, which a re-aimed dipole lead alone does not show
-      const tw = b.components.find((c) => c.tag === 't' && !c.leads);
-      b.components.push({ type: 'g', t: b.qrsDuration + 4, sl: 6, sr: 8, leads: { V1: 0.12, V2: 0.1 }, tag: 'high-r' });
-      if (tw) b.components.push({ type: 'g', t: tw.t, sl: tw.sl, sr: tw.sr, leads: { V2: -0.17 }, tag: 't' });
-    }
-    placed.push({ origin: v.t, components: b.components, type: 'QRS' });
-    beats.push({ ...v, qrsDuration: b.qrsDuration, qt: b.qt, components: b.components, heart });
-  }
-
-  // ---- synthesis
-  const t0 = 0;
+// Reuse the machine measurement rules on the actual events from each time
+// window. Rebase times and segment references, retaining the preceding RR.
+export function segmentMeasurements(ecg) {
   const projection = buildProjection({
-    dextrocardia: sim.segments[0].heart.conditions.dextrocardia,
-    highV1V2: spec.leadReversal === 'V1V2-high',
+    dextrocardia: ecg.sim.segments[0].heart.conditions.dextrocardia,
+    highV1V2: ecg.spec.leadReversal === 'V1V2-high',
   });
-  const { vcg, local } = renderPlaced(placed, { fs, t0, duration });
-  addContinuous({ vcg, fs, t0, sim, rng });
-  let leads = project(vcg, local, projection);
-  addSpikes(leads, sim.spikes, { fs, t0, projection, pacing: (i) => segRhythm(i).pacing });
-  const noise = spec.noise === false ? null : { ...DEFAULT_NOISE, ...(spec.noise || {}) };
-  addArtifacts(leads, noise, { fs, t0, rng });
-  leads = applyLeadReversal(leads, spec.leadReversal);
-
-  const measurements = measure(sim, beats, duration, projection, spec.leadReversal);
-  return { leads, fs, duration, seed, sim, beats, measurements, spec };
+  return ecg.sim.segments.map(segment => {
+    const start = Math.max(0, segment.start), end = Math.min(ecg.duration, segment.end);
+    const windowed = events => events.filter(e => e.t >= start && e.t < end)
+      .map(e => ({ ...e, t: e.t - start, seg: 0 }));
+    const sim = { segments: [{ ...segment, index: 0, start: 0, end: end - start }],
+      atrial: windowed(ecg.sim.atrial), ventricular: windowed(ecg.sim.ventricular) };
+    return measure(sim, windowed(ecg.beats), end - start, projection, ecg.spec.leadReversal, ecg.spec.physiology, start);
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
 // "Machine" measurements derived from the model (exact, not detected).
-
-function netVector(components, filter) {
-  let v = [0, 0, 0];
-  for (const c of components) {
-    if (c.leads || !filter(c)) continue;
-    const area = c.type === 'p' ? (c.t1 - c.t0) : 1.2533 * (c.sl + c.sr);
-    v = add(v, scale(c.v, area));
-  }
-  return v;
-}
-
-// Axis as the recorded limb leads show it: the vector is projected with the projection actually used
-// (mirrored in dextrocardia) and passed through the same electrode swap as the signals, so the printed
-// axis always agrees with the tracing (e.g. right axis and inverted P with LA/RA reversal).
-function hexAxis(v, projection = PROJ, reversal) {
-  const on = (L) => [projection[L][0] * v[0] + projection[L][1] * v[1] + projection[L][2] * v[2]];
-  let limb = {};
-  for (const L of ['I', 'II', 'III', 'aVR', 'aVL', 'aVF']) limb[L] = on(L);
-  limb = applyLeadReversal(limb, reversal);
-  const a = limb.I[0], b = limb.aVF[0];
-  if (Math.hypot(a, b) < 1e-6) return null;
-  return Math.round(Math.atan2(b, a) * 180 / Math.PI);
-}
 
 function median(a) {
   if (!a.length) return null;
@@ -134,7 +29,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function measure(sim, beats, duration, projection, reversal) {
+export function measure(sim, beats, duration, projection, reversal, physiology, start = 0) {
   const vIn = sim.ventricular.filter((v) => v.t >= 0 && v.t <= duration);
   const aIn = sim.atrial.filter((a) => a.t >= 0 && a.t <= duration && a.kind !== 'retrograde');
   const rrs = [];
@@ -202,6 +97,7 @@ function measure(sim, beats, duration, projection, reversal) {
   const sinusP = sim.atrial.find((a) => a.t >= 0 && (a.kind === 'sinus' || a.kind === 'ectopic'));
   if (sinusP && !noP && !allVF) {
     const p = buildP(sim.segments[sinusP.seg].heart, { kind: sinusP.kind === 'sinus' ? 'sinus' : 'ectopic', axis: sinusP.axis });
+    if (physiology) orientComponents(p.components, physiology, Math.sin(2*Math.PI*sim.segments[sinusP.seg].rhythm.atrial.respRate*(start+sinusP.t)/60));
     pAxis = hexAxis(netVector(p.components.slice(0, 2), () => true), projection, reversal);
   }
   return {
@@ -213,11 +109,10 @@ function measure(sim, beats, duration, projection, reversal) {
     qrs: qrsd,
     qt,
     qtc,
+    qtcFormula: ref?.heart.qt.formula ?? sim.segments[0].heart.qt.formula,
     pAxis,
     qrsAxis,
     tAxis,
     beatCounts: kinds,
   };
 }
-
-export { LEADS };

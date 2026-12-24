@@ -1,8 +1,10 @@
 # Clinical examples
 
-Worked examples for teaching. Each one shows a preset, the command or code that makes it, what a learner should find on the tracing, and a variation to try. Every tracing is synthetic. The teaching points are short reminders written for this project, not a substitute for a textbook; each preset in the app also links to its LITFL ECG Library page for real tracings and a full discussion.
+[Documentation](README.md) · [Preset catalogue](PRESETS.md) · [Teaching tools](TEACHING.md) · [Printing](EXPORTS.md#print-at-true-scale)
 
-All images use `--seed 7`, so the same command reproduces them exactly.
+Try describing each tracing before reading **Look for**. Then change one setting and ask which features remain. These are synthetic examples for teaching. Many presets in the app link to the LITFL ECG Library for real tracings and further reading.
+
+The commands use seed 7. Drawings can change between generator versions. From a checkout, replace `npx ecg-generator` with `node cli.mjs` to use the local code. The short JavaScript variations assume you have [imported `createECG`](API.md#createecg).
 
 - [Rhythm: atrial flutter with 2:1 block](#atrial-flutter-with-21-block)
 - [Conduction: complete heart block](#complete-heart-block)
@@ -155,14 +157,17 @@ createECG({
 
 ## Building a quiz with answer keys
 
-Every tracing comes with its true values, so answer keys never drift from the image.
+Build the key from the same recording you give to the learner. This example picks ten cases from two categories. For a timed quiz without writing code, use [Tools → Quiz](TEACHING.md#quiz).
 
 ```js
 import { createECG, PRESETS } from 'ecg-generator';
 
 const pool = PRESETS.filter((p) => ['AV block', 'Atrial'].includes(p.category));
 const quiz = pool.slice(0, 10).map((p, i) => {
-  const { svg, ecg } = createECG({ preset: p.id, seed: 1000 + i, title: `ECG ${i + 1}` });
+  const { svg, ecg } = createECG({
+    preset: p.id, seed: 1000 + i, title: `ECG ${i + 1}`,
+    notes: false, measurements: false,
+  });
   const m = ecg.measurements;
   return {
     svg,
@@ -171,7 +176,7 @@ const quiz = pool.slice(0, 10).map((p, i) => {
 });
 ```
 
-Use a different seed for each learner or each attempt to get a new tracing of the same diagnosis. Pass `title` to hide the diagnosis on the printout. `ecg.sim` lists every atrial and ventricular event (for example which beats were PVCs) for more detailed keys.
+Give learners only the `svg` files, named by question number. Keep `answer` and the full PDF/HTML reports for the instructor. A neutral title, `notes: false` and `measurements: false` together hide the diagnosis, reference links and measured values. Use a different seed for each learner or attempt. `ecg.sim` lists every atrial and ventricular event (for example which beats were PVCs) for more detailed keys.
 
 ## Clinical review of a teaching set
 
@@ -181,4 +186,4 @@ Before teaching with a set of tracings, have a clinician check them:
 node scripts/export-all-pdf.mjs review.pdf --review
 ```
 
-Each ECG page is followed by a fillable review sheet: an "Accurate" tick and a note for each ECG element, overall questions (diagnosis recognisable, matches its title, key features shown, realism 1-5, suitable for teaching, level) and a comments box. The reviewer fills it in any PDF reader or on paper. Please send reviews back as issues so the engine can be corrected for everyone.
+Each ECG page is followed by a fillable review sheet. The reviewer can mark individual ECG elements, comment on realism and teaching suitability, and flag anything that needs changing. Use a PDF reader that supports forms or print the sheets. For a decision tied to a particular preset, seed and engine revision, follow the [expert review procedure](../reviews/README.md). Keep signed forms and private reviewer information out of public issues.

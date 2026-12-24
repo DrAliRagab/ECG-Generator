@@ -11,7 +11,11 @@
 //   { kind: 'list', title, items }               bulleted list (key ECG features)
 //   { kind: 'findings', title, segments }        what the tracing contains (findings.js describeTracing)
 
-import { describeTracing } from './findings.js';
+import { describeTracing } from '../measurements/criteria.js';
+import { recordingJSON } from './json.js';
+import { resolveDisplay } from '../validation/display.js';
+import { ageProfiles } from '../engine/phys-profile.js';
+import { filterCaption } from '../engine/phys-recording.js';
 
 const REPORT_VERSION = '1.0';
 
@@ -51,10 +55,11 @@ const LAYOUT_NAMES = {
  */
 export function buildReport(ecg, ctx = {}) {
   const m = ecg.measurements || {};
-  const d = ctx.display || {};
-  const speed = d.speed ?? 25, gain = d.gain ?? 10;
-  const heart = (ctx.spec && ctx.spec.heart) || {};
-  const formula = QT_FORMULA[(heart.qt && heart.qt.formula) || 'bazett'] || 'Bazett';
+  const d = resolveDisplay(ctx.display);
+  const { speed, gain } = d;
+  const spec = ecg.spec ?? ctx.spec ?? {};
+  const heart = spec.heart ?? {};
+  const formula = QT_FORMULA[m.qtcFormula ?? heart.qt?.formula] ?? 'Bazett';
   const sections = [];
 
   // 1. Measurements
@@ -80,7 +85,22 @@ export function buildReport(ecg, ctx = {}) {
     ],
   });
 
-  if (heart.conditions && heart.conditions.paediatric) {
+  const age = ageProfiles[spec.physiology?.age];
+  if (age) {
+    const [table,note] = sections[0].blocks;
+    table.head[2] = age.label;
+    const limits = [
+      [m.ventricularRate, ...age.hr, 'bpm'], [m.atrialRate, ...age.hr, 'bpm'],
+      [m.pr,null,age.maxPR,'ms'], [m.qrs,null,age.maxQRS,'ms'], null, null, [m.pAxis,0,90,'°'], [m.qrsAxis,...age.axes,'°'], null,
+    ];
+    table.rows.forEach((row,i) => {
+      if (!limits[i]) { row[2] = 'No profile range'; row[3] = ''; return; }
+      const [value,lo,hi,unit] = limits[i];
+      row[2] = `${lo == null ? '≤ ' : lo + '–'}${hi} ${unit}`;
+      if (value != null && (i !== 0 || value !== 0)) row[3] = rangeFlag(value,lo,hi);
+    });
+    note.text = `Teaching ranges for ${age.label}. PR upper limit at the example rate (${age.rate} bpm); PR varies with rate. Source: Royal Children’s Hospital Melbourne, Basic paediatric ECG interpretation (2023). Model values only.`;
+  } else if (heart.conditions && heart.conditions.paediatric) {
     // adult ranges would flag a normal infant's rate, PR and axis as abnormal
     for (const row of sections.find((x) => x.heading === 'Measurements').blocks[0].rows) if (['Ventricular rate', 'Atrial rate', 'PR interval', 'QRS axis'].includes(row[0])) row[3] = 'Adult range does not apply';
   }
@@ -126,7 +146,7 @@ export function buildReport(ecg, ctx = {}) {
   sections.push({ heading: 'Sources and further reading', blocks: src });
 
   // 5. Recording settings and how to read the paper
-  const leads = (d.layout === 'strip' ? d.stripLeads : d.rhythmLeads) || ['II'];
+  const leads = d.layout === 'strip' ? d.stripLeads : d.rhythmLeads;
   sections.push({
     heading: 'Recording settings',
     blocks: [{
@@ -138,10 +158,11 @@ export function buildReport(ecg, ctx = {}) {
         ['Signal length', `${fmt(ecg.duration, ' s')}`],
         ['Paper speed', `${speed} mm/s`],
         ['Gain', `${gain} mm/mV`],
-        ['Filter (displayed)', d.filterLabel || '0.05–150 Hz'],
+        ['Filter (displayed)', d.filterLabel || filterCaption(spec.recording)],
         ['Sampling rate', `${ecg.fs} Hz`],
         ['Paper', `${d.theme && typeof d.theme === 'string' ? d.theme : 'red'} grid, ${d.paperStyle || 'light'} style`],
         ['Random seed', String(ecg.seed)],
+        ...(ctx.presetId && ctx.presetVersion ? [['Preset',`${ctx.presetId} v${ctx.presetVersion}`]] : []),
       ],
     }],
   });
@@ -158,11 +179,18 @@ export function buildReport(ecg, ctx = {}) {
           ['Calibration pulse', '200 ms wide', `1 mV = ${gain} mm tall`],
         ],
       },
-      { kind: 'text', text: `Quick rate: 300 ÷ large squares between R waves${speed === 25 ? '' : ` (at ${speed} mm/s use ${(1500 * speed) / 25 / 5} ÷ large squares)`}, or count QRS complexes in 10 s × 6. Print page 1 at 100 % ("Actual size") to keep true millimetre scale; the calibration pulse should measure ${gain} mm.` },
+      { kind: 'text', text: `Quick rate: ${12 * speed} ÷ large squares between R waves, or count QRS complexes in 10 s × 6. For physical measurements print a true-scale PDF at 100% ("Actual size"). Check that the calibration pulse measures ${gain} mm high.` },
     ],
   });
-
-
+  // Use the normalised input and resolved recording settings, including an
+  // automatically chosen seed. Keep the simulation's derived defaults implicit.
+  sections.push({
+    heading: 'Reproduce this ECG',
+    blocks: [
+      { kind: 'text', text: 'Copy this JSON into the generator’s advanced editor to reproduce the signal. Display settings are listed separately.' },
+      { kind: 'code', text: recordingJSON(ecg, spec) },
+    ],
+  });
 
   return {
     title: ctx.title || 'Synthetic ECG',

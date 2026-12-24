@@ -1,8 +1,8 @@
 // Dev tool: print per-lead amplitudes of a single beat for morphology tuning.
 // usage: node test/beatstats.mjs '{"conduction":{"rbbb":true}}' [kind]
-import { resolveHeart, buildQRST, buildP } from '../src/morphology.js';
-import { renderPlaced, project } from '../src/synth.js';
-import { buildProjection, LEADS } from '../src/leads.js';
+import { resolveHeart, buildQRST, buildP } from '../src/engine/morphology.js';
+import { renderPlaced, project } from '../src/engine/synth.js';
+import { buildProjection, LEADS } from '../src/engine/leads.js';
 const heart = resolveHeart(JSON.parse(process.argv[2] || '{}'));
 const kind = process.argv[3] || 'conducted';
 const b = buildQRST(heart, { kind, rr: 0.8, focus: process.argv[4] });

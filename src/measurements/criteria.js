@@ -4,6 +4,8 @@
 //
 // describeTracing(ecg) -> [ { label: '' | '0–6 s', groups: [ { name, items: [string] } ] } ]
 
+import { ageProfiles } from '../engine/phys-profile.js';
+
 const FD_TERR = {
   septal: 'septal', anteroseptal: 'anteroseptal', anterior: 'anterior', anterolateral: 'anterolateral',
   'extensive-anterior': 'extensive anterior', lateral: 'lateral', 'high-lateral': 'high lateral', inferior: 'inferior',
@@ -56,7 +58,7 @@ const FD_STAGE = {
   aneurysm: (t) => `${t[0].toUpperCase() + t.slice(1)} left ventricular aneurysm (persistent ST elevation with Q waves)`,
 };
 
-function fdRhythm(r, heart, m, single, ev) {
+function fdRhythm(r, heart, m, single, ev, age) {
   const out = [];
   const a = r.atrial, av = r.av, v = r.ventricular, pace = r.pacing;
   const vm = v.mechanism;
@@ -97,6 +99,7 @@ function fdRhythm(r, heart, m, single, ev) {
         const cd = heart.conditions || {};
         if ((Number(cd.hyperkalemia) || 0) >= 3) { out.push(`No visible P waves (sinoventricular rhythm of severe hyperkalaemia), ${m.ventricularRate ?? Math.round(a.rate)} bpm`); break; }
         if (pace && (pace.mode === 'AAI' || pace.mode === 'DDD') && pace.rate >= a.rate) break; // the atria are paced: described under pacing
+        if (age) { out.push(`Sinus rhythm, ${rate} bpm`); break; }
         if (cd.paediatric) { out.push(`Sinus rhythm, ${rate} bpm (a normal rate for an infant)`); break; }
         if ((a.pause && a.pause.probability) || a.exitBlock) { out.push(`Sinus rhythm, underlying rate about ${Math.round(a.rate)} bpm`); break; }
         if (a.reentry && a.rate > 100) { out.push(`Sinus node re-entrant tachycardia, ${Math.round(a.rate)} bpm (abrupt onset, P waves identical to sinus P waves)`); break; }
@@ -155,7 +158,7 @@ function fdRhythm(r, heart, m, single, ev) {
   }
 
   // ectopy
-  for (const e of r.ectopy || []) {
+  for (const [index, e] of (r.ectopy || []).entries()) {
     const type = { PVC: 'Premature ventricular complexes', PAC: 'Premature atrial complexes', PJC: 'Premature junctional complexes' }[e.type] || e.type;
     const pat = { bigeminy: 'in bigeminy', trigeminy: 'in trigeminy', quadrigeminy: 'in quadrigeminy', couplet: 'as couplets', run: 'with short runs', random: '(scattered)' }[e.pattern] || '';
     let extra = '';
@@ -165,8 +168,13 @@ function fdRhythm(r, heart, m, single, ev) {
       if (ev.aberrantN && ev.aberrantN < ev.pacConducted) extra += `, ${ev.aberrantN} of them conducted with RBBB-type aberrancy`;
       else if (e.aberrancy === true || ev.aberrantN) extra += ', conducted with RBBB-type aberrancy';
     }
-    const multi = e.multifocal || Array.isArray(e.focus);
-    out.push(`${multi ? 'Multifocal ' + type.toLowerCase() : type} ${pat}${extra}${e.type === 'PVC' && e.focus ? `; origin${multi ? 's' : ''} ${FD_FOCUS(e.focus)}` : ''}`.replace(/\s+;/, ';'));
+    if (e.type === 'PVC') {
+      const origins = [...new Set(ev.pvcs.filter((v) => v.ectopyIndex === index).map((v) => v.focus))];
+      if (!origins.length) { out.push('No PVC visible in this interval'); continue; }
+      const multi = origins.length > 1;
+      if (!multi && (e.multifocal || (Array.isArray(e.focus) && e.focus.length > 1))) extra = '; only one origin visible';
+      out.push(`${multi ? 'Multifocal ' + type.toLowerCase() : type} ${pat}${extra}; origin${multi ? 's' : ''} ${FD_FOCUS(origins)}`.replace(/\s+;/, ';'));
+    } else out.push(`${type} ${pat}${extra}`.trim());
   }
 
   // pacing
@@ -207,7 +215,8 @@ function fdHeart(h, r) {
 
   for (const inf of h.infarcts || []) {
     const t = FD_TERR[inf.territory] || String(inf.territory || '').replace(/-/g, ' ');
-    const f = FD_STAGE[inf.stage] || ((x) => `${x} infarction (${inf.stage})`);
+    const stage = inf.stage || 'acute'; // same default as buildSupraventricular
+    const f = FD_STAGE[stage] || ((x) => `${x} infarction (${stage})`);
     const chest = ['anteroseptal', 'anterior'].includes(inf.territory);
     if (inf.pseudo) other.push(`Pseudo-infarct pattern (${chest ? 'QS complexes in V1–V2' : `Q waves in the ${t} leads`} without infarction)`);
     // a small old anterior scar leaves small r waves, not Q waves
@@ -247,16 +256,39 @@ export function describeTracing(ecg) {
     const atr = ((ecg.sim && ecg.sim.atrial) || []).filter(inWin);
     const ven = ((ecg.sim && ecg.sim.ventricular) || []).filter(inWin);
     const ev = {
+      pvcs: ven.filter((v) => v.kind === 'ventricular' && v.ectopic),
       pacBlocked: atr.filter((a) => a.kind === 'pac' && a.conducted === false).length,
       pacConducted: atr.filter((a) => a.kind === 'pac' && a.conducted !== false).length,
       aberrant: ven.some((v) => v.kind === 'aberrant'),
       aberrantN: ven.filter((v) => v.kind === 'aberrant').length,
     };
-    const rhythm = fdRhythm(sg.rhythm, sg.heart, m, single, ev);
+    const profile = ecg.spec?.physiology;
+    const age = ageProfiles[profile?.age];
+    const rhythm = fdRhythm(sg.rhythm, sg.heart, m, single, ev, age);
     const h = fdHeart(sg.heart, sg.rhythm);
+    if (age) {
+      h.other = h.other.filter(s => !s.startsWith('Paediatric pattern'));
+      h.other.unshift(`${age.label} teaching profile · reference rate ${age.hr.join('–')} bpm`);
+    }
+    if (profile?.habitus) h.other.push(`Simulated ${profile.habitus} body habitus`);
+    if (profile?.orientation) h.other.push(`Frontal rotation ${profile.orientation}°`);
+    if (profile?.qtAdaptation != null) h.other.push(`QT adaptation weight ${profile.qtAdaptation}`);
+    if (profile?.ischaemia) h.isch.push(`Simulated lateral ischaemia: ${profile.ischaemia} over the recording`);
+    if (profile?.preExciteEvery && sg.heart.conduction.wpw && !['fibrillation','flutter'].includes(sg.rhythm.atrial.mechanism)) {
+      h.cond = h.cond.filter(s => !s.startsWith('Wolff'));
+      h.cond.push(`Intermittent pre-excitation: ${ven.filter(v => v.preexcitation > 0).length} pre-excited activations`);
+    }
+    if (profile?.blockRate && !sg.heart.conduction.rbbb && !sg.heart.conduction.lbbb) {
+      const n = ven.filter(v => v.kind === 'conducted' && 60/v.rr >= profile.blockRate).length;
+      h.cond.push(`Rate-dependent ${profile.blockSide || 'RBBB'} at ≥${profile.blockRate} bpm: ${n} affected beats`);
+    }
+    if (profile?.fusionShare && ven.some(v => v.kind === 'fusion')) h.cond.push(`Ventricular contribution to fusion: ${Math.round(profile.fusionShare * 100)}%`);
+    if (profile?.trackingLimit && sg.rhythm.pacing.mode === 'DDD') h.cond.push(`DDD tracking ceiling ${profile.trackingLimit} bpm`);
+    if (profile?.pacingSite && ven.some(v => v.kind === 'paced')) h.cond.push(`Ventricular pacing from ${profile.pacingSite}`);
+    if (ven.some(v => v.unsensed)) h.cond.push('Ventricular undersensing');
     // Axis: from the measured frontal QRS axis, when it is abnormal and the rhythm has organised QRS complexes
     const ax = m.qrsAxis;
-    if (single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
+    if (!age && single && typeof ax === 'number' && !['vf', 'ventricular-flutter', 'asystole'].includes(sg.rhythm.ventricular.mechanism)) {
       const a = ((ax + 180) % 360 + 360) % 360 - 180;
       let axTxt = '';
       if (a <= -90 || a > 180) axTxt = `Extreme axis deviation ("northwest" axis, ${Math.round(ax)}°)`;
@@ -283,9 +315,23 @@ export function describeTracing(ecg) {
   }
   // Lead problems apply to the whole recording
   const lr = ecg.spec && ecg.spec.leadReversal;
-  if (lr && result.length) {
+  if (lr && lr !== 'none' && result.length) {
     const txt = { 'LA-RA': 'Limb lead reversal: left and right arm electrodes swapped (inverted I, P and QRS; aVR and aVL exchanged)', 'LA-LL': 'Limb lead reversal: left arm and left leg electrodes swapped', 'V1V2-high': 'V1–V2 electrodes placed too high (rSr′ and inverted P in V1–V2)' }[lr] || `Lead misplacement (${lr})`;
     result[result.length - 1].groups.push({ name: 'Recording', items: [txt] });
+  }
+  const recording = ecg.spec?.recording;
+  if (recording && result.length) {
+    const {contact,electrode,movement,placement,start=0,end=ecg.duration} = recording;
+    const items = [];
+    if (placement) items.push(`Chest placement: ${placement}`);
+    if (contact) items.push(`${electrode} contact: ${contact} (${start}–${end} s)`);
+    if (movement) items.push(`${movement} artefact (${start}–${end} s)`);
+    if (recording.gainError) items.push(`Input calibration ×${recording.gainError} (paper scale unchanged)`);
+    if (recording.offset) items.push(`Baseline offset ${recording.offset} mV`);
+    if (recording.clip) items.push(`Input clipping at ±${recording.clip} mV`);
+    if (recording.highPass) items.push(`High-pass filter ${recording.highPass} Hz`);
+    if (recording.lowPass) items.push(`Low-pass filter ${recording.lowPass} Hz`);
+    if (items.length) result[result.length-1].groups.push({name:'Recording effects',items});
   }
   const noise = ecg.spec && ecg.spec.noise;
   if (noise && (noise.powerline || noise.motion || noise.tremor || noise.muscle >= 0.03 || noise.baseline >= 0.05) && result.length) {

@@ -1,8 +1,8 @@
 // Dev tool: flag QRS complexes with more turning points than an R/S/Q shape should have.
 // usage: node test/notchscan.mjs [presetId...]
 import { PRESETS, generateECG } from '../src/index.js';
-import { renderPlaced, project } from '../src/synth.js';
-import { buildProjection, LEADS } from '../src/leads.js';
+import { renderPlaced, project } from '../src/engine/synth.js';
+import { buildProjection, LEADS } from '../src/engine/leads.js';
 const ids = process.argv.slice(2);
 const proj = buildProjection();
 const rows = [];

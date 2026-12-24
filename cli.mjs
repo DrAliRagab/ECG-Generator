@@ -8,7 +8,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderPDF, renderReportHTML, createECG, PRESETS } from './src/index.js';
+import { renderPDF, renderReportHTML, createECG, PRESETS, resolveDisplay } from './src/index.js';
+import { caseMetadata } from './src/presets.js';
 
 const args = process.argv.slice(2);
 const opt = {};
@@ -30,14 +31,15 @@ if (opt.help || Object.keys(opt).length === 0) {
   --duration <s>             seconds of signal (default 10)
   --row <s>                  seconds per row for strips (default 10)
   --leads <II,V1>            strip leads / rhythm leads under the 12-lead
-  --speed <25|50>            mm/s       --gain <5|10|20>  mm/mV
+  --speed <12.5|25|50>       mm/s       --gain <5|10|20>  mm/mV
   --theme <red|pink|green|blue|bw|monitor>
   --style <light|grey|night> paper style (default light)
   --seed <n>                 reproducible output
   --noise <none|default>
   --title "<text>"
   --out <file.svg>           (default: stdout)
-  --pdf                      write a PDF: ECG page + report (measurements, summary, sources, spec)
+  --pdf                      write a PDF: ECG with measurements, summary and sources
+  --true-scale               PDF at 100% scale on overlapping A4 sheets, then the report
   --html                     write a stand-alone HTML report page (ECG + its data)
                              (also chosen by an --out name ending in .pdf or .html)
   --no-notes                 omit the diagnosis summary / source link block
@@ -79,6 +81,7 @@ function specFromArgs() {
   let spec = {};
   if (opt.spec) spec = JSON.parse(fs.readFileSync(opt.spec, 'utf8'));
   if (opt.noise === 'none') spec.noise = false;
+  else if (opt.noise !== undefined && opt.noise !== 'default') throw new Error('Unknown noise setting (valid: none, default)');
   return spec;
 }
 
@@ -134,16 +137,14 @@ const { svg, ecg, spec: fullSpec, preset } = createECG({
   duration: opt.duration ? Number(opt.duration) : undefined,
   ...display(),
 });
-const kind = opt.pdf || /\.pdf$/i.test(opt.out || '') ? 'pdf' : opt.html || /\.html?$/i.test(opt.out || '') ? 'html' : 'svg';
+const kind = opt.pdf || opt['true-scale'] || /\.pdf$/i.test(opt.out || '') ? 'pdf' : opt.html || /\.html?$/i.test(opt.out || '') ? 'html' : 'svg';
 let output = svg;
 if (kind !== 'svg') {
-  const d = { ...(preset?.display || {}), ...display() };
+  const d = resolveDisplay(display(),preset?.display);
   const ctx = {
+    ...caseMetadata(preset, fullSpec),
+    trueScale: !!opt['true-scale'],
     ...d,
-    layout: d.layout || '3x4',
-    title: opt.title ?? preset?.name ?? 'Synthetic ECG',
-    notes: opt['no-notes'] ? undefined : (preset?.summary || preset?.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined,
-    category: preset?.category, description: preset?.description, presetId: opt.spec ? undefined : preset?.id,
     spec: fullSpec,
   };
   output = kind === 'pdf' ? renderPDF(ecg, ctx) : renderReportHTML(ecg, ctx);

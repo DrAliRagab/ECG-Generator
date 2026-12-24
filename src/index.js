@@ -6,21 +6,23 @@
 // or fully custom:
 //   createECG({ spec: { heart: {...}, rhythm: {...}, duration: 10, seed: 42 }, layout: 'strip' })
 
-import { generateECG } from './generator.js';
-import { renderSVG } from './render-svg.js';
-import { PRESETS, getPreset, presetCategories } from './presets.js';
-import { deepMerge } from './math.js';
-import { renderPDF, renderPDFCollection } from './render-pdf.js';
-import { renderReportHTML } from './report-html.js';
-import { buildReport } from './report.js';
-import { describeTracing } from './findings.js';
+import { generateECG } from './engine/generator.js';
+import { renderSVG } from './render/svg.js';
+import { PRESETS, getPreset, presetCategories, caseMetadata } from './presets.js';
+import { deepMerge } from './engine/math.js';
+import { renderPDF, renderPDFCollection } from './render/pdf.js';
+import { renderReportHTML } from './export/html.js';
+import { buildReport } from './export/report.js';
+import { describeTracing } from './measurements/criteria.js';
+import { resolveDisplay } from './validation/display.js';
 
-export { renderPDF, renderPDFCollection, renderReportHTML, buildReport, describeTracing };
+export { renderPDF, renderPDFCollection, renderReportHTML, buildReport, describeTracing, resolveDisplay };
 export { generateECG, renderSVG, PRESETS, getPreset, presetCategories, deepMerge };
-export { DEFAULT_HEART, TERRITORIES, FOCI } from './morphology.js';
-export { DEFAULT_RHYTHM } from './rhythm.js';
-export { LEADS } from './leads.js';
-export { checkSpec } from './validate.js';
+export { DEFAULT_HEART, TERRITORIES, FOCI } from './engine/morphology.js';
+export { DEFAULT_RHYTHM } from './engine/rhythm.js';
+export { LEADS } from './engine/leads.js';
+export { checkSpec } from './validation/spec.js';
+export { leadLandmarks } from './measurements/amplitudes.js';
 
 /**
  * options: {
@@ -33,19 +35,22 @@ export { checkSpec } from './validate.js';
 export function createECG(options = {}) {
   const preset = options.preset ? getPreset(options.preset) : null;
   if (options.preset && !preset) throw new Error(`Unknown preset "${options.preset}"`);
+  if (options.presetVersion !== undefined && options.presetVersion !== preset?.version) {
+    throw Error('Unavailable presetVersion; replay the saved spec instead');
+  }
   const spec = deepMerge(preset ? preset.spec : {}, options.spec || {});
   if (options.seed !== undefined) spec.seed = options.seed;
   if (options.duration !== undefined) spec.duration = options.duration;
-  const display = { ...(preset?.display || {}), ...options };
-  const layout = display.layout || '3x4';
+  const display = resolveDisplay(options, preset?.display);
+  const { layout } = display;
   if (layout === 'strip' && spec.duration === undefined) spec.duration = display.stripDuration ?? 10;
   const ecg = generateECG(spec);
+  const meta = caseMetadata(preset, spec);
   const svg = renderSVG(ecg, {
     ...display,
     layout,
-    title: options.title ?? preset?.name ?? 'Synthetic ECG',
-    notes: options.notes === false ? undefined
-      : options.notes ?? ((preset?.summary || preset?.features) ? { summary: preset.summary, source: preset.source, features: preset.features } : undefined),
+    title: options.title ?? meta.title,
+    notes: options.notes ?? meta.notes,
   });
   return { svg, ecg, spec, preset };
 }

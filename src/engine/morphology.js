@@ -713,8 +713,9 @@ function buildSupraventricular(heart, opts) {
         const target = k * Math.max(0, dot(PROJ[L], dir));
         stLocal[L] = (stLocal[L] || 0) + target - dot(PROJ[L], vf);
       }
-      tVec = add(scale(tVec, ISCH.t), scale(dir, ISCH.tDir * size));
-      tSl *= 0.8;
+      // Fade T-wave changes with the dynamic ST ramp, including its clean endpoint.
+      tVec = add(scale(tVec, mi.dynamic ? 1 + size * (ISCH.t - 1) : ISCH.t), scale(dir, ISCH.tDir * size));
+      tSl *= mi.dynamic ? 1 - 0.2 * size : 0.8;
     }
   }
 

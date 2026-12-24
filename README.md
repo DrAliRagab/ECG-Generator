@@ -6,7 +6,7 @@
 ![Node ≥ 18](https://img.shields.io/badge/node-%E2%89%A518-brightgreen.svg)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
-**[Live demo](https://draliragab.github.io/ECG-Generator/)** · [Developer API](docs/API.md) · [Clinical examples](docs/CLINICAL-EXAMPLES.md)
+**[Live demo](https://draliragab.github.io/ECG-Generator/)** · **[Documentation](docs/README.md)** · [Preset catalogue](docs/PRESETS.md) · [Developer API](docs/API.md) · [Clinical examples](docs/CLINICAL-EXAMPLES.md)
 
 ![Normal 12-lead ECG](examples/normal-12lead.svg)
 
@@ -29,6 +29,33 @@
 ### In the browser
 
 Open the **[live demo](https://draliragab.github.io/ECG-Generator/)**, or download [`dist/ecg-generator.html`](dist/ecg-generator.html) and open it locally. It is one self-contained file that works offline.
+
+#### Workspace
+
+- **Library** shows four-second lead II previews. Filter by category or keyword, star favourites, or reopen recent presets. Loading a preset keeps your current seed.
+- **Settings** starts at Basic. Switch to Intermediate or Advanced for more controls, or search all levels. Open the modified settings list to reset an edit. Undo and redo retain up to 50 steps, including changes to the seed and display.
+- **Saved** stores named configurations in the current browser. Use synthetic data only. If storage is blocked, saves last until the page closes or reloads. Keep a copy of the JSON for use elsewhere.
+- **ECG details** contains measurements, findings and simulated events. Use **Fit** to see the entire width, or open full screen for a closer look. Viewing zoom leaves exports unchanged.
+- **On phones**, use the bottom bar for Settings, Library, Tools and Export. Swipe the tracing to pan or pinch to zoom. Paper style is under Tools. Choose **Done** to close settings.
+- **Keyboard:** `/` finds presets, `[` toggles settings, `M` opens Measure, `L` opens Library, `F` toggles full screen, and `?` lists shortcuts and lets you disable single-key commands.
+
+#### Teaching tools
+
+Choose a preset and open **Tools**. For a first exercise, select **Wenckebach**, open **Measure** and measure consecutive PR intervals. Open **Show me why** to check the sequence against the simulated events.
+
+| Tool | What to try |
+|---|---|
+| **Measure** | Drag or tap twice in one lead. March RR intervals across the strip, measure voltage, or measure RR then QT for four QTc formulas. Add labelled arrows and save an annotated SVG before closing. |
+| **Quiz** | Choose a topic, difficulty, answer format and time limit. Save printable questions and, after marking, the separate answer key. Retry missed cases or return for scheduled reviews. |
+| **Monitor** | Select leads, sweep and playback speeds. Pause playback or freeze the display to review earlier beats. Enable QRS sounds, change rhythm or record the selected leads as CSV. |
+| **Timeline** | Load a teaching scenario, edit or reorder segments and generate a preview. Play it in Monitor or choose **Load into generator** to replace the current recording and enable the usual exports. |
+| **Show me why** | Toggle event layers, select a marker or step through a lead. The model supplies activation times. Peak locations and ST displacement are estimates from the chosen lead. |
+| **Compare** | Pick a teaching pair or two individual cases. Drag on either strip for linked calipers. Overlay the signals or highlight samples that differ by at least 0.10 mV. |
+| **Vectorcardiography** | Drag to rotate the 3D loop, isolate P or T and play at quarter speed. Switch leads to compare the projected voltage and recorded ECG at the same instant. |
+| **Physiology** | Choose an age and **Start from profile defaults**, or keep the current case and adjust orientation, respiratory variation and beat dynamics. Try intermittent pre-excitation every two impulses. |
+| **Artefacts** | Choose a contact fault and electrode, add movement or adjust filtering and calibration. Toggle the clean reference before applying. Test recognition with **Quiz → Artefacts**. |
+
+See the [physiology and recording guide](docs/PHYSIOLOGY.md) for example JSON, model assumptions and reference ranges.
 
 ### As a library
 
@@ -83,7 +110,7 @@ npm run gallery      # all 169 presets + index.html in out/gallery/
 1. **One 3-D cardiac dipole, projected to 12 leads.** Each wave (P, QRS parts, ST, T, U) is a vector-valued Gaussian, a 3-D extension of the ECGSYN morphology model. The Dower transform projects the vector to I, II and V1–V6, and III, aVR, aVL and aVF follow from Einthoven and Goldberger.
 2. **A conduction-system simulator.** Sinus and atrial pacemakers, an AV node with refractoriness and block patterns, escape pacemakers, ectopic foci, VT/VF mechanisms and artificial pacing run on a 1 ms clock.
 3. **Pathology as parameters.** Infarct territories and stages, bundle branch and fascicular blocks, WPW, hypertrophy, electrolytes, drugs and channelopathies are changes to the vectors and the rhythm. That is why they can be combined.
-4. **Guarantees for any spec.** Unknown options throw with the valid choices instead of being ignored. The requested QRS axis is the axis drawn. Voltages stay physiological. The reported numbers describe the tracing. `npm test` checks this over a parameter sweep and 400 random combinations.
+4. **Model checks.** Unknown options throw. `npm test` checks axis, voltage and measurement consistency over a parameter sweep and 400 random combinations. The reported numbers describe underlying events. Simulated recording faults and filtering can distort or obscure those events.
 
 ## Diagnosis library and further reading
 
@@ -96,7 +123,11 @@ node scripts/export-all-pdf.mjs ECG-library.pdf               # every preset, on
 node scripts/export-all-pdf.mjs ECG-library-review.pdf --review
 ```
 
-With `--review`, a fillable review sheet follows each ECG. It has an "Accurate" tick and a note for each ECG element (rate, rhythm, axis, P wave, PR, QRS, ST, T, QT/QTc, U wave, lead consistency, noise and baseline), overall questions (diagnosis recognisable, matches its title, key features shown, realism 1–5, suitable for teaching, level) and a comments box. Reviewers fill it in any PDF reader or on paper. `--seed <n>` picks the seed (default 7). In the app, tick **Add review sheet** under Display before downloading a PDF.
+With `--review`, each tracing is followed by a fillable sheet for individual ECG elements, realism, teaching suitability, clinical accuracy (1–5), decision, feedback and modelling limitations. `--seed <n>` picks the seed (default 7). In the app, tick **Add review sheet** under Display before downloading a PDF for feedback.
+
+In a source checkout, `npm run review` lists the review status of every preset. `npm run review -- prepare normal 7` creates a PDF and a matching decision form for one example. See [expert review history](reviews/README.md) for recording a decision and identifying cases due for re-review. Reviews are specific to the recorded version and example.
+
+The [contributor guide](CONTRIBUTING.md) explains how to run the visual, preset, multi-seed and browser export tests. These automated checks assess the behaviour of the simulator. Clinical assessment requires qualified reviewers.
 
 ## Sources and papers
 
@@ -107,7 +138,7 @@ The engine builds on these published methods and standards:
 - Sayadi O, Shamsollahi MB, Clifford GD. Synthetic ECG generation and Bayesian filtering using a Gaussian wave-based dynamical model. *Physiol Meas* 2010;31(10):1309–1329. [doi:10.1088/0967-3334/31/10/002](https://doi.org/10.1088/0967-3334/31/10/002).
 
 **Vectorcardiogram to 12 leads**
-- Dower GE, Machado HB, Osborne JA. On deriving the electrocardiogram from vectoradiographic leads. *Clin Cardiol* 1980;3(2):87–95. [PubMed 6993081](https://pubmed.ncbi.nlm.nih.gov/6993081/). The Dower transform in `src/leads.js`.
+- Dower GE, Machado HB, Osborne JA. On deriving the electrocardiogram from vectoradiographic leads. *Clin Cardiol* 1980;3(2):87–95. [PubMed 6993081](https://pubmed.ncbi.nlm.nih.gov/6993081/). The Dower transform in `src/engine/leads.js`.
 - Edenbrandt L, Pahlm O. Vectorcardiogram synthesized from a 12-lead ECG: superiority of the inverse Dower matrix. *J Electrocardiol* 1988;21(4):361–367. [doi:10.1016/0022-0736(88)90113-6](https://doi.org/10.1016/0022-0736(88)90113-6).
 - Vondrak J, Penhakert M. Statistical evaluation of transformation methods accuracy on derived pathological vectorcardiographic leads. *IEEE J Transl Eng Health Med* 2022;10:1900208. [doi:10.1109/JTEHM.2022.3167009](https://doi.org/10.1109/JTEHM.2022.3167009). Its published inverse-Dower table is reproduced by the tests.
 
@@ -128,16 +159,21 @@ The engine builds on these published methods and standards:
 ```
 src/            the library (ES modules, no dependencies)
   index.js        public API            index.d.ts   TypeScript types
-  morphology.js   heart model → vector components (P, QRS, ST, T, U; pathology)
-  rhythm.js       1 ms conduction-system simulator → beat events
-  leads.js        Dower projection, derived limb leads, dextrocardia, electrode reversal
-  generator.js    pipeline + measurements      validate.js   spec validation (checkSpec)
-  render-svg.js   paper, layouts, calibration  render-pdf.js PDF writer, review sheet
+  engine/         rhythm, morphology, synthesis, lead projection and recording effects
+  measurements/   intervals, axes, landmarks, lead amplitudes and findings
+  validation/     input checks, display defaults and setting conflicts
+  render/         SVG, PDF, monitor and annotations
+  education/      quiz, scoring, scenarios, explanations and comparisons
+  export/         report data, HTML, recording JSON and monitor CSV
+  runtime/        editor recording cache and worker coordination
+  ui/             history, library and settings
   presets.js      169 presets                  litfl.js      summaries + further-reading links
 web/            interactive app        cli.mjs   command line      dist/   standalone HTML
 docs/           developer API, clinical examples
 scripts/        build, demo site, PDF library export      test/   verification suite
 ```
+
+The editor reuses the current samples when the paper changes. It runs simulations in a Web Worker when available and falls back to local synchronous generation if the browser blocks workers. The [developer API](docs/API.md) covers landmarks, display options and preset versions.
 
 ## Contributing
 
