@@ -123,7 +123,11 @@ node scripts/export-all-pdf.mjs ECG-library.pdf               # every preset, on
 node scripts/export-all-pdf.mjs ECG-library-review.pdf --review
 ```
 
-With `--review`, a fillable review sheet follows each ECG. It has an "Accurate" tick and a note for each ECG element (rate, rhythm, axis, P wave, PR, QRS, ST, T, QT/QTc, U wave, lead consistency, noise and baseline), overall questions (diagnosis recognisable, matches its title, key features shown, realism 1–5, suitable for teaching, level) and a comments box. Reviewers fill it in any PDF reader or on paper. `--seed <n>` picks the seed (default 7). In the app, tick **Add review sheet** under Display before downloading a PDF.
+With `--review`, each tracing is followed by a fillable sheet for individual ECG elements, realism, teaching suitability, clinical accuracy (1–5), decision, feedback and modelling limitations. `--seed <n>` picks the seed (default 7). In the app, tick **Add review sheet** under Display before downloading a PDF for feedback.
+
+In a source checkout, `npm run review` lists the review status of every preset. `npm run review -- prepare normal 7` creates a PDF and a matching decision form for one example. See [expert review history](reviews/README.md) for recording a decision and identifying cases due for re-review. Reviews are specific to the recorded version and example.
+
+The [contributor guide](CONTRIBUTING.md) explains how to run the visual, preset, multi-seed and browser export tests. These automated checks assess the behaviour of the simulator. Clinical assessment requires qualified reviewers.
 
 ## Sources and papers
 

@@ -17,11 +17,16 @@ Thank you for helping. ECG Generator is a teaching tool, so the bar is that ever
 npm test          # 1,200+ checks: lead identities, physiology, morphology, regression
 npm run build     # rebuild dist/ecg-generator.html (commit it with your change)
 npm run test:browser  # exercise the rebuilt file in Chrome (override executable with CHROME_BIN)
-npm run test:coverage # Node 22.8+; all Node suites and recursive src/ coverage
+npm run test:coverage # Node 22.8+; src/ thresholds: 100% lines and functions, 95% branches
 npm run test:training # Node 22.8+; 100% lines, branches and functions for teaching logic
 npm run test:physiology # same thresholds for src/**/phys-*.js
 npm run test:ui        # same thresholds for UI logic and consistency checks
 npm run test:architecture # same thresholds for runtime, display, parameters, landmarks and JSON
+npm run test:visual     # compare SVGs with the seven technical references
+npm run test:acceptance # named criteria at seed 7, known failures and negative controls
+npm run test:seeds      # 15 seeds per preset; append -- 7 18 21 to select seeds
+npm run test:quality    # Node 22.8+; 100% lines, functions and branches for criteria and review logic
+npm run review -- status --summary # validate stored decisions and flag cases due for review
 npm run test:types    # strict public API checks; npm fetches the pinned TypeScript compiler
 npm start         # web UI at http://localhost:5173
 ```
@@ -35,9 +40,15 @@ Useful debugging tools:
 - `node test/notchscan.mjs` flags QRS complexes with more turning points than their pattern explains.
 - `node cli.mjs --preset <id> --pdf --out x.pdf` writes the ECG with its measurements and summary.
 
+## Updating teaching cases and drawings
+
+Each preset needs a named requirement in `test/quality/criteria.mjs`. Check a visible sign or measured interval where possible. Include a negative control that removes the finding. When a seed fails, reproduce it with `npm run test:seeds -- 43` and add the failing example to `test/acceptance.mjs`. Keep the requirement independent of the preset name.
+
+`npm run test:visual` compares the SVG drawing instructions, including calibration, paper and waveform samples. On failure, open `test/references/<id>.svg` and `out/visual/<id>.svg` side by side. Explain any intended change, attach the before and after drawings for review, and only then use `node test/visual.mjs --capture <id>` to replace that reference. The ordinary test command never rewrites a reference.
+
 ## Clinical review
 
-Clinicians can review tracings without touching code: `node scripts/export-all-pdf.mjs review.pdf --review` writes every preset followed by a fillable review sheet. Open an issue with the filled sheet or your notes.
+`node scripts/export-all-pdf.mjs out/review.pdf --review` writes every preset followed by a fillable review sheet. Each carries the preset version, seed, engine and case references. Use the [expert review workflow](reviews/README.md) to record a verified decision. Keep identifiable reviewer material private unless the reviewer consents to publication.
 
 ## Pull requests
 
